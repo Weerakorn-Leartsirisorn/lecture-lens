@@ -8,6 +8,7 @@ export type QuizRequest = Schemas['QuizRequest']
 export type QuizResponse = Schemas['QuizResponse']
 export type FlashcardRequest = Schemas['FlashcardRequest']
 export type FlashcardsResponse = Schemas['FlashcardsResponse']
+export type User = Schemas['User']
 
 export class ApiError extends Error {
   readonly status: number
@@ -29,7 +30,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const message = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : res.statusText
     throw new ApiError(res.status, message)
   }
-  return res.json() as Promise<T>
+  return (res.status === 204 ? undefined : res.json()) as Promise<T>
 }
 
 const postJson = (body: unknown): RequestInit => ({
@@ -39,6 +40,8 @@ const postJson = (body: unknown): RequestInit => ({
 })
 
 export const api = {
+  me: () => request<User>('/api/me'),
+  logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   upload(file: File) {
     const form = new FormData()
     form.append('file', file)
@@ -50,5 +53,8 @@ export const api = {
   flashcards: (id: string, body: FlashcardRequest) =>
     request<FlashcardsResponse>(`/api/lectures/${id}/flashcards`, postJson(body)),
 }
+
+/** Starts Google sign-in; the server sends the user back to `returnTo` afterwards. */
+export const signInUrl = (returnTo: string) => `/api/auth/google/login?next=${encodeURIComponent(returnTo)}`
 
 export const pdfUrl = (id: string, page?: number) => `/api/lectures/${id}/pdf${page ? `#page=${page}` : ''}`

@@ -1,4 +1,5 @@
 // The last opened lecture, so the upload page can offer "Continue". Replaced by the library in step 7.
+// Cleared on sign-out, since it may belong to another account on this browser.
 const KEY = 'll_last'
 type Last = { id: string; filename: string }
 

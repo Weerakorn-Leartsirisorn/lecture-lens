@@ -56,25 +56,40 @@ After changing `app/schemas.py` or a route, run `npm run gen:api` in `web/`.
 `npm run check:api` fails if the committed types are out of date.
 
 ## Deploy (Fly.io)
-The app runs as one container with a volume at `/data` for PDFs and lecture caches.
+The app runs as one container with a volume at `/data` for PDFs, lecture caches and the
+SQLite database (`app.db`: accounts, sessions, libraries, quiz attempts).
 A volume belongs to one machine, so keep the app at one machine.
 ```bash
 fly launch --no-deploy            # first time only; keeps fly.toml
 fly volumes create lecture_data --region sin --size 1
-fly secrets set MODEL_API_KEY=... ACCESS_CODE=...
+fly secrets set MODEL_API_KEY=... GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 fly deploy
-# share https://<app>.fly.dev/?access=<ACCESS_CODE>
 ```
-Without the access cookie every API route except `/api/health` returns 401.
+Pushing to `main` deploys automatically (`.github/workflows/fly-deploy.yml`).
+
+## Accounts
+Users sign in with Google (an OAuth client of type "Web application" in Google Cloud Console).
+Add one authorized redirect URI per place the app runs:
+`https://<app>.fly.dev/api/auth/google/callback`, `http://localhost:5173/api/auth/google/callback`
+(`npm run dev`) and `http://localhost:8000/api/auth/google/callback` (built app).
+Every API route except `/api/health` and sign-in returns 401 without a session. Each user sees only
+the lectures in their own library; the PDF and its caches are shared by content hash, so the same
+PDF uploaded twice is read once. `UPLOADS_PER_DAY` (default 10) limits new lectures per user.
 
 ## API
 | Method | Path | |
 |---|---|---|
-| POST | `/api/lectures` | upload PDF → `{id, num_pages}` |
+| GET | `/api/auth/google/login?next=/path` | start Google sign-in, come back to `next` |
+| POST | `/api/auth/logout` | end the session |
+| GET | `/api/me` | the signed-in user (401 if none) |
+| GET | `/api/library` | your lectures, newest first |
+| DELETE | `/api/library/{id}` | remove a lecture and its quiz history from your library |
+| POST | `/api/lectures` | upload PDF → `{id, filename, num_pages}`, adds it to your library |
 | GET | `/api/lectures/{id}/summary` | bilingual summary (cached) |
 | POST | `/api/lectures/{id}/quiz` | `{lang: "th"\|"en", n, focus_pages}` |
 | POST | `/api/lectures/{id}/flashcards` | `{lang, n}` |
 | GET | `/api/lectures/{id}/pdf` | original slides |
+| GET/POST | `/api/lectures/{id}/attempts` | your quiz scores for a lecture |
 
 ## Built with
-Muse Spark 1.3 · Meta Model API (Responses + Files API) · FastAPI · Pydantic · pypdf · vanilla JS
+Muse Spark 1.3 · Meta Model API (Responses + Files API) · FastAPI · Pydantic · pypdf · SQLite · React · shadcn/ui

@@ -1,51 +1,101 @@
-"""Lecture Lens API.  Run:  uvicorn app.main:app --reload   then open http://localhost:8000"""
+"""Lecture Lens API.  Run:  uvicorn app.main:app --reload --port 8000  (UI: cd web && npm run dev)"""
 
+import asyncio
 import hmac
 import logging
+import secrets
+import time
+from typing import Annotated
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config, generate
-from .ingest import ingest_pdf, load_lecture, pdf_path
+from . import auth, config, db, generate
+from .ingest import ingest_pdf, lecture_id_of, load_lecture, pdf_path
 from .llm import LLMError
 from .schemas import (
-    FlashcardRequest, FlashcardsResponse, Health, Page, QuizRequest, QuizResponse, Summary, LectureInfo,
+    Attempt, AttemptCreate, FlashcardRequest, FlashcardsResponse, Health, LectureInfo, LibraryItem, Page,
+    QuizRequest, QuizResponse, Summary, User,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+log = logging.getLogger("lecture_lens")
 app = FastAPI(title="Lecture Lens")
+db.init()
+
+SESSION_COOKIE = "ll_session"
+OAUTH_COOKIE = "ll_oauth"  # "<state>|<path to return to>", lives for the 10 minutes of a sign-in
 
 
-ACCESS_COOKIE = "ll_access"
+def _set_cookie(request: Request, resp: Response, name: str, value: str, max_age: int) -> None:
+    resp.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax",
+                    secure=request.url.scheme == "https")
 
 
-@app.middleware("http")
-async def access_gate(request: Request, call_next):
-    """Temporary gate until accounts exist: open the site once with ?access=<code>
-    to get a cookie. Without the cookie, every API route except /api/health is 401."""
-    code = config.ACCESS_CODE
-    if not code:
-        return await call_next(request)
-    given = request.query_params.get("access")
-    if given is not None:
-        url = request.url.remove_query_params("access")
-        resp = RedirectResponse(url.path + (f"?{url.query}" if url.query else ""), 303)
-        if hmac.compare_digest(given, code):
-            resp.set_cookie(ACCESS_COOKIE, code, max_age=30 * 86400, httponly=True, samesite="lax",
-                            secure=request.headers.get("x-forwarded-proto") == "https")
+def current_user(request: Request) -> User:
+    user = db.session_user(request.cookies.get(SESSION_COOKIE, ""))
+    if not user:
+        raise HTTPException(401, "sign in required")
+    return user
+
+
+CurrentUser = Annotated[User, Depends(current_user)]
+
+
+# ---------- sign in ----------
+
+
+def _safe_next(path: str) -> str:
+    """Only same-site paths, so the sign-in link can't be used to redirect elsewhere."""
+    return path if path.startswith("/") and not path.startswith(("//", "/\\")) else "/"
+
+
+@app.get("/api/auth/google/login", include_in_schema=False)
+def google_login(request: Request, next: str = "/"):
+    if not config.GOOGLE_CLIENT_ID:
+        raise HTTPException(503, "sign-in is not configured (GOOGLE_CLIENT_ID is empty)")
+    state = secrets.token_urlsafe(24)
+    resp = RedirectResponse(auth.authorize_url(str(request.url_for("google_callback")), state), 303)
+    _set_cookie(request, resp, OAUTH_COOKIE, f"{state}|{_safe_next(next)}", 600)
+    return resp
+
+
+@app.get("/api/auth/google/callback", include_in_schema=False)
+async def google_callback(request: Request, code: str = "", state: str = ""):
+    saved_state, _, next_path = request.cookies.get(OAUTH_COOKIE, "").partition("|")
+    resp = RedirectResponse("/?signin=failed", 303)
+    resp.delete_cookie(OAUTH_COOKIE)
+    if not (code and saved_state and hmac.compare_digest(state, saved_state)):
+        return resp  # cancelled on Google's page, expired, or not started here
+    try:
+        profile = await asyncio.to_thread(auth.fetch_profile, code, str(request.url_for("google_callback")))
+    except auth.GoogleError as e:
+        log.warning("Google sign-in failed: %s", e)
         return resp
-    path = request.url.path
-    if path.startswith("/api/") and path != "/api/health":
-        if not hmac.compare_digest(request.cookies.get(ACCESS_COOKIE, ""), code):
-            return JSONResponse({"detail": "access code required: open the link you were given (it ends in ?access=...)"}, 401)
-    return await call_next(request)
+    user_id = db.upsert_user(profile.sub, profile.email, profile.name, profile.picture)
+    resp.headers["location"] = _safe_next(next_path)
+    _set_cookie(request, resp, SESSION_COOKIE, db.create_session(user_id), db.SESSION_DAYS * 86400)
+    return resp
 
 
-def _lecture(lecture_id: str):
-    lecture = load_lecture(lecture_id)
+@app.post("/api/auth/logout", status_code=204)
+def logout(request: Request, response: Response) -> None:
+    db.delete_session(request.cookies.get(SESSION_COOKIE, ""))
+    response.delete_cookie(SESSION_COOKIE)
+
+
+@app.get("/api/me")
+def me(user: CurrentUser) -> User:
+    return user
+
+
+# ---------- lectures (each user sees only the ones in their library) ----------
+
+
+def _lecture(user: User, lecture_id: str):
+    lecture = load_lecture(lecture_id) if db.library_entry(user.id, lecture_id) else None
     if not lecture:
         raise HTTPException(404, "lecture not found; upload it again")
     return lecture
@@ -61,60 +111,90 @@ def health() -> Health:
 
 
 @app.post("/api/lectures")
-async def upload(file: UploadFile = File(...)) -> LectureInfo:
-    if not (file.filename or "").lower().endswith(".pdf"):
+async def upload(user: CurrentUser, file: UploadFile = File(...)) -> LectureInfo:
+    filename = file.filename or ""
+    if not filename.lower().endswith(".pdf"):
         raise HTTPException(400, "please upload a PDF (export your slides as PDF first)")
     data = await file.read()
     if len(data) > config.MAX_UPLOAD_MB * 1024 * 1024:
         raise HTTPException(413, f"file is larger than {config.MAX_UPLOAD_MB} MB")
+    if (not db.library_entry(user.id, lecture_id_of(data))
+            and db.uploads_since(user.id, int(time.time()) - 86400) >= config.UPLOADS_PER_DAY):
+        raise HTTPException(429, f"you can add {config.UPLOADS_PER_DAY} new lectures per day; try again tomorrow")
     try:
-        lecture = await ingest_pdf(file.filename, data)
+        lecture = await ingest_pdf(filename, data)
     except LLMError as e:
         raise _model_error(e)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return _info(lecture)
+    db.library_add(user.id, lecture.id, filename, lecture.num_pages)
+    return _info(lecture, filename)
 
 
-def _info(lecture) -> LectureInfo:
-    return LectureInfo(id=lecture.id, filename=lecture.filename, num_pages=lecture.num_pages,
+def _info(lecture, filename: str) -> LectureInfo:
+    return LectureInfo(id=lecture.id, filename=filename, num_pages=lecture.num_pages,
                        fallback_pages=lecture.fallback_pages)
 
 
 @app.get("/api/lectures/{lecture_id}")
-def get_lecture(lecture_id: str) -> LectureInfo:
-    return _info(_lecture(lecture_id))
+def get_lecture(user: CurrentUser, lecture_id: str) -> LectureInfo:
+    lecture = _lecture(user, lecture_id)
+    return _info(lecture, db.library_entry(user.id, lecture_id)["filename"])
+
+
+@app.get("/api/library")
+def library(user: CurrentUser) -> list[LibraryItem]:
+    return [LibraryItem(id=r["lecture_id"], filename=r["filename"], num_pages=r["num_pages"], added_at=r["added_at"])
+            for r in db.library_list(user.id)]
+
+
+@app.delete("/api/library/{lecture_id}", status_code=204)
+def remove_from_library(user: CurrentUser, lecture_id: str) -> None:
+    """Removes it from this user's library and history. The shared lecture files stay."""
+    db.library_remove(user.id, lecture_id)
+
+
+@app.get("/api/lectures/{lecture_id}/attempts")
+def list_attempts(user: CurrentUser, lecture_id: str) -> list[Attempt]:
+    _lecture(user, lecture_id)
+    return db.attempts_list(user.id, lecture_id)
+
+
+@app.post("/api/lectures/{lecture_id}/attempts", status_code=201)
+def add_attempt(user: CurrentUser, lecture_id: str, attempt: AttemptCreate) -> Attempt:
+    _lecture(user, lecture_id)
+    return db.attempt_add(user.id, lecture_id, attempt)
 
 
 @app.get("/api/lectures/{lecture_id}/summary")
-async def get_summary(lecture_id: str, refresh: bool = False) -> Summary:
+async def get_summary(user: CurrentUser, lecture_id: str, refresh: bool = False) -> Summary:
     try:
-        return await generate.summary(_lecture(lecture_id), refresh)
+        return await generate.summary(_lecture(user, lecture_id), refresh)
     except LLMError as e:
         raise _model_error(e)
 
 
 @app.post("/api/lectures/{lecture_id}/quiz")
-async def make_quiz(lecture_id: str, req: QuizRequest) -> QuizResponse:
+async def make_quiz(user: CurrentUser, lecture_id: str, req: QuizRequest) -> QuizResponse:
     try:
-        q = await generate.quiz(_lecture(lecture_id), req.lang, req.n, req.focus_pages, difficulty=req.difficulty)
+        q = await generate.quiz(_lecture(user, lecture_id), req.lang, req.n, req.focus_pages, difficulty=req.difficulty)
     except LLMError as e:
         raise _model_error(e)
     return QuizResponse(questions=q.questions, stats=generate.stats(q.questions))
 
 
 @app.post("/api/lectures/{lecture_id}/flashcards")
-async def make_flashcards(lecture_id: str, req: FlashcardRequest) -> FlashcardsResponse:
+async def make_flashcards(user: CurrentUser, lecture_id: str, req: FlashcardRequest) -> FlashcardsResponse:
     try:
-        f = await generate.flashcards(_lecture(lecture_id), req.lang, req.n)
+        f = await generate.flashcards(_lecture(user, lecture_id), req.lang, req.n)
     except LLMError as e:
         raise _model_error(e)
     return FlashcardsResponse(cards=f.cards, stats=generate.stats(f.cards))
 
 
 @app.get("/api/lectures/{lecture_id}/pages/{page}")
-def page_text(lecture_id: str, page: int) -> Page:
-    for p in _lecture(lecture_id).pages:
+def page_text(user: CurrentUser, lecture_id: str, page: int) -> Page:
+    for p in _lecture(user, lecture_id).pages:
         if p.page == page:
             return p
     raise HTTPException(404, "no such page")
@@ -122,7 +202,8 @@ def page_text(lecture_id: str, page: int) -> Page:
 
 @app.get("/api/lectures/{lecture_id}/pdf", response_class=FileResponse,
          responses={200: {"content": {"application/pdf": {}}, "description": "The uploaded PDF"}})
-def get_pdf(lecture_id: str):
+def get_pdf(user: CurrentUser, lecture_id: str):
+    _lecture(user, lecture_id)
     path = pdf_path(lecture_id)
     if not path.is_file():
         raise HTTPException(404, "pdf not found")
