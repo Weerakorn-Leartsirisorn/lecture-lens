@@ -50,6 +50,13 @@ uvicorn app.main:app --reload --port 8000     # API
 cd web && npm install && npm run dev          # UI: http://localhost:5173 (proxies /api to :8000)
 ```
 
+## Tests
+```bash
+python -m unittest discover -s tests   # API: sign-in, per-user access, upload limit, attempts
+```
+They run the real app with a fake Google and pre-seeded lectures, so they need no keys and make no model calls.
+CI runs them, plus the frontend build and `npm run check:api`, before every deploy.
+
 ## Frontend (web/, React + shadcn/ui)
 In production the Docker image builds `web/` and FastAPI serves it from the same origin.
 To serve the built app from FastAPI locally, run `npm run build` in `web/` and open http://localhost:8000.
@@ -67,7 +74,7 @@ fly volumes create lecture_data --region sin --size 1
 fly secrets set MODEL_API_KEY=... GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 fly deploy
 ```
-Pushing to `main` deploys automatically (`.github/workflows/fly-deploy.yml`).
+Pushing to `main` tests and then deploys automatically (`.github/workflows/fly-deploy.yml`).
 
 ## Accounts
 Users sign in with Google (an OAuth client of type "Web application" in Google Cloud Console).
