@@ -7,9 +7,6 @@ marks it as verified.
 
 **Try it:** https://lecture-lens.fly.dev (sign in with Google)
 
-I started it for the Meta Global AI Developer Hackathon 2026, using Muse Spark on the Meta Model API,
-and kept improving it after the hackathon.
-
 ![Quiz: a wrong answer, the right one, the explanation, and the verified quote from slide 4, which the viewer on the right has opened](docs/screenshots/quiz.png)
 
 ## Why I made it
@@ -20,6 +17,31 @@ matters a lot when you are studying for an exam.
 
 So I wanted every answer to point back to a slide, and I wanted the app to check that, not just trust
 the AI.
+
+## How I built it
+
+### At the hackathon (November 4 to 5, 2026)
+I built the first version during the Meta Global AI Developer Hackathon 2026 using Muse Code. The app
+itself uses Muse Spark on the Meta Model API to read the slides and write the summary, quiz and
+flashcards. By the end of the hackathon it could:
+- read a PDF page by page, including tables and text inside diagrams
+- write the summary in Thai and English
+- make a quiz and flashcards where every item quotes a slide, and check those quotes
+- let you choose the number of questions and the difficulty, and practice the pages you got wrong
+- run as one HTML page with a Thai/English toggle that also worked on phones
+
+### After the hackathon
+I wanted it to be a real app that people could use, not only a demo. I kept going with my own ideas,
+and used Claude Code as my coding assistant to help write and test them:
+- **Put it online** on Fly.io, with every merge to `main` deploying automatically
+- **Rebuilt the frontend** in React, TypeScript and shadcn/ui, in small steps so the site kept
+  working the whole time
+- **Added Google sign-in**, so everyone has their own list of lectures and quiz history
+- **Added usage limits**, because every summary and quiz costs API credit
+- **Added tests and CI**, so a broken change can't reach the live site
+
+For each change I decided what it should do, checked the plan and the result, and merged it as its
+own pull request (#1 to #14 in this repo).
 
 ## What it does
 - **Reads every slide**, including tables, formulas and text inside diagrams.
@@ -37,7 +59,7 @@ the AI.
 | **My lectures** | **On a phone** |
 | ![Home page in English: upload box and the user's lecture list](docs/screenshots/home-en.png) | <img src="docs/screenshots/mobile.png" alt="The quiz on a 390px-wide phone screen" width="260"> |
 
-## What I worked on and learned
+## What I learned
 - **Checking the AI's answers.** For every question and flashcard, the model has to give a page number
   and an exact quote. The app then looks for that quote on that page. Thai doesn't put spaces between
   words, so I compare the text without spaces and allow a small fuzzy difference. Verified questions
@@ -46,12 +68,12 @@ the AI.
   same time. If one part fails, it uses the PDF's own text for those pages, and it tries the model
   again the next time that PDF is uploaded. Each PDF is saved by its SHA-256 hash, so the same slides
   are only read once, even if different people upload them.
-- **Moving from one HTML file to React.** The first version was a single HTML file with plain
-  JavaScript. I moved it to React, TypeScript and shadcn/ui in small steps, one pull request each,
-  with the site working after every step. The TypeScript types are generated from the backend's
-  API schema, so if the two stop matching, the build fails.
-- **Google sign-in.** I wrote the OAuth flow with Python's standard library instead of an auth
-  library, to understand how it works: a one-time `state` value to stop fake sign-ins, redirects only
+- **Moving from one HTML file to React.** The hackathon version was a single HTML file with plain
+  JavaScript. Moving it to React one step at a time, with the site working after every step, taught
+  me to plan a big change as small ones. The TypeScript types are generated from the backend's API
+  schema, so if the two stop matching, the build fails.
+- **Google sign-in.** The OAuth flow uses Python's standard library instead of an auth library, so
+  I had to understand each part: a one-time `state` value to stop fake sign-ins, redirects only
   inside the site, and session tokens stored as hashes.
 - **Not running out of API credit.** Every summary and quiz costs a model call, so each user gets
   10 new lectures a day, 2 summaries, and one quiz, one practice set and one flashcard deck per
