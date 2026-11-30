@@ -33,7 +33,9 @@ from pypdf import PdfWriter  # noqa: E402
 from app import auth, config, main  # noqa: E402
 from app.ingest import lecture_id_of  # noqa: E402
 from app.llm import LLMError  # noqa: E402
-from app.schemas import Lecture, Page, Summary, SummarySection  # noqa: E402
+from app.schemas import (  # noqa: E402
+    Flashcard, Flashcards, Lecture, Page, Quiz, QuizQuestion, Summary, SummarySection,
+)
 
 
 def free_port() -> int:
@@ -330,49 +332,156 @@ def new_user(name: str) -> Browser:
     return signed_in(name)
 
 
-class SummaryLimit(unittest.TestCase):
-    """SUMMARIES_PER_USER=2 in this module: two lectures' summaries per user, ever."""
+class SummaryOnDemand(unittest.TestCase):
+    """SUMMARIES_PER_USER=2 in this module: POST makes a summary and uses a slot, GET reads one you made."""
 
-    def summary(self, user: Browser, lecture_id: str) -> int:
+    def make(self, user: Browser, lecture_id: str) -> int:
+        return user.request("POST", f"/api/lectures/{lecture_id}/summary")[0]
+
+    def read(self, user: Browser, lecture_id: str) -> int:
         return user.get(f"/api/lectures/{lecture_id}/summary")[0]
 
-    def test_a_third_lecture_gets_no_summary_but_the_first_two_still_open(self):
+    def test_opening_a_lecture_uses_no_slot(self):
         user = new_user("heidi")
+        lecture_id, data = LECTURES[0]
+        _, _, info = user.upload("x.pdf", data)
+        self.assertFalse(info["has_summary"])
+        self.assertEqual(self.read(user, lecture_id), 409, "no summary until you ask for one")
+        self.assertEqual(user.get("/api/me")[2]["summaries_left"], 2)
+
+    def test_making_a_summary_uses_one_slot_and_reopening_is_free(self):
+        user = new_user("ivan")
+        lecture_id, data = LECTURES[0]
+        user.upload("x.pdf", data)
+        self.assertEqual(self.make(user, lecture_id), 200)
+        self.assertTrue(user.get(f"/api/lectures/{lecture_id}")[2]["has_summary"])
+        self.assertEqual(self.read(user, lecture_id), 200)
+        self.assertEqual(self.make(user, lecture_id), 200, "asking again for one you have is free")
+        self.assertEqual(user.get("/api/me")[2]["summaries_left"], 1)
+
+    def test_a_third_summary_is_refused_and_the_lecture_still_works(self):
+        user = new_user("judy")
         for lecture_id, data in LECTURES[:3]:
             user.upload("x.pdf", data)
-        self.assertEqual(self.summary(user, LECTURES[0][0]), 200)
-        self.assertEqual(self.summary(user, LECTURES[1][0]), 200)
-        status, _, body = user.get(f"/api/lectures/{LECTURES[2][0]}/summary")
-        self.assertEqual(status, 429, body)
-        self.assertEqual(self.summary(user, LECTURES[0][0]), 200, "reopening a summary you have is free")
-        self.assertEqual(user.post_json(f"/api/lectures/{LECTURES[2][0]}/attempts",
-                                        {"lang": "th", "correct": 1, "total": 1})[0], 201, "the lecture itself still works")
+        self.assertEqual(self.make(user, LECTURES[0][0]), 200)
+        self.assertEqual(self.make(user, LECTURES[1][0]), 200)
+        self.assertEqual(self.make(user, LECTURES[2][0]), 429)
+        self.assertEqual(user.get("/api/me")[2]["summaries_left"], 0)
+        self.assertEqual(self.read(user, LECTURES[0][0]), 200)
 
     def test_the_limit_is_per_user(self):
-        ivan, judy = new_user("ivan"), new_user("judy")
-        for user in (ivan, judy):
+        a, b = new_user("ken"), new_user("liz")
+        for user in (a, b):
             for lecture_id, data in LECTURES[:2]:
                 user.upload("x.pdf", data)
-                self.assertEqual(self.summary(user, lecture_id), 200)
+                self.assertEqual(self.make(user, lecture_id), 200)
 
-    def test_removing_a_lecture_does_not_free_a_summary(self):
+    def test_removing_a_lecture_does_not_free_a_slot(self):
         user = new_user("mallory")
         for lecture_id, data in LECTURES[:3]:
             user.upload("x.pdf", data)
-        self.summary(user, LECTURES[0][0])
-        self.summary(user, LECTURES[1][0])
+        self.make(user, LECTURES[0][0])
+        self.make(user, LECTURES[1][0])
         user.request("DELETE", f"/api/library/{LECTURES[0][0]}")
-        self.assertEqual(self.summary(user, LECTURES[2][0]), 429)
+        self.assertEqual(self.make(user, LECTURES[2][0]), 429)
 
     def test_a_failed_summary_does_not_use_a_slot(self):
         user = new_user("niaj")
-        for lecture_id, data in LECTURES[:3]:
-            user.upload("x.pdf", data)
+        lecture_id, data = LECTURES[0]
+        user.upload("x.pdf", data)
         with mock.patch("app.generate.summary", side_effect=LLMError("model down")):
-            self.assertEqual(self.summary(user, LECTURES[0][0]), 502)
-        self.assertEqual(self.summary(user, LECTURES[1][0]), 200)
-        self.assertEqual(self.summary(user, LECTURES[2][0]), 200, "the failed one gave its slot back")
-        self.assertEqual(self.summary(user, LECTURES[0][0]), 429)
+            self.assertEqual(self.make(user, lecture_id), 502)
+        self.assertEqual(user.get("/api/me")[2]["summaries_left"], 2)
+        self.assertEqual(self.read(user, lecture_id), 409)
+
+
+def fake_quiz(*args, **kwargs) -> Quiz:
+    return Quiz(questions=[QuizQuestion(question="Q", choices=["a", "b", "c", "d"], answer_index=0,
+                                        explanation="e", source_page=1, evidence="page 1")])
+
+
+def fake_cards(*args, **kwargs) -> Flashcards:
+    return Flashcards(cards=[Flashcard(front="F", back="B", source_page=1, evidence="page 1")])
+
+
+class OnePerLecturePerLanguage(unittest.TestCase):
+    """A quiz, a mistakes-practice set and a flashcard deck: one each per lecture, per language, per user."""
+
+    def setUp(self):
+        patches = [mock.patch("app.generate.quiz", side_effect=fake_quiz),
+                   mock.patch("app.generate.flashcards", side_effect=fake_cards)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def user_with_lecture(self, name: str) -> tuple[Browser, str]:
+        user = new_user(name)
+        lecture_id, data = LECTURES[0]
+        user.upload("x.pdf", data)
+        return user, lecture_id
+
+    def quiz(self, user, lecture_id, lang="th", focus_pages=()):
+        return user.post_json(f"/api/lectures/{lecture_id}/quiz", {"lang": lang, "focus_pages": list(focus_pages)})[0]
+
+    def cards(self, user, lecture_id, lang="th"):
+        return user.post_json(f"/api/lectures/{lecture_id}/flashcards", {"lang": lang})[0]
+
+    def generated(self, user, lecture_id, lang="th"):
+        return user.get(f"/api/lectures/{lecture_id}/generated?lang={lang}")[2]
+
+    def test_nothing_is_generated_at_first(self):
+        user, lecture_id = self.user_with_lecture("olivia")
+        self.assertEqual(self.generated(user, lecture_id), {"quiz": None, "practice": None, "cards": None})
+
+    def test_one_quiz_per_language_and_it_is_kept(self):
+        user, lecture_id = self.user_with_lecture("peggy")
+        self.assertEqual(self.quiz(user, lecture_id, "th"), 200)
+        self.assertEqual(self.quiz(user, lecture_id, "th"), 429)
+        self.assertEqual(self.quiz(user, lecture_id, "en"), 200, "English has its own")
+        kept = self.generated(user, lecture_id, "th")["quiz"]
+        self.assertEqual((kept["questions"][0]["question"], kept["stats"]["total"]), ("Q", 1))
+
+    def test_one_practice_set_besides_the_quiz(self):
+        user, lecture_id = self.user_with_lecture("quinn")
+        self.assertEqual(self.quiz(user, lecture_id), 200)
+        self.assertEqual(self.quiz(user, lecture_id, focus_pages=[1]), 200)
+        self.assertEqual(self.quiz(user, lecture_id, focus_pages=[2]), 429)
+        self.assertIsNotNone(self.generated(user, lecture_id)["practice"])
+
+    def test_one_deck_per_language(self):
+        user, lecture_id = self.user_with_lecture("rupert")
+        self.assertEqual(self.cards(user, lecture_id, "th"), 200)
+        self.assertEqual(self.cards(user, lecture_id, "th"), 429)
+        self.assertEqual(self.cards(user, lecture_id, "en"), 200)
+        self.assertEqual(self.generated(user, lecture_id, "en")["cards"]["cards"][0]["front"], "F")
+
+    def test_limits_are_per_user(self):
+        a, lecture_id = self.user_with_lecture("sybil")
+        b, _ = self.user_with_lecture("trent")
+        self.assertEqual(self.quiz(a, lecture_id), 200)
+        self.assertEqual(self.quiz(b, lecture_id), 200)
+        self.assertIsNone(self.generated(b, lecture_id, "en")["quiz"])
+
+    def test_removing_and_re_adding_keeps_what_you_made(self):
+        user, lecture_id = self.user_with_lecture("victor")
+        self.quiz(user, lecture_id)
+        user.request("DELETE", f"/api/library/{lecture_id}")
+        user.upload("x.pdf", LECTURES[0][1])
+        self.assertEqual(self.quiz(user, lecture_id), 429)
+        self.assertIsNotNone(self.generated(user, lecture_id)["quiz"])
+
+    def test_a_failed_generation_can_be_tried_again(self):
+        user, lecture_id = self.user_with_lecture("walter")
+        with mock.patch("app.generate.quiz", side_effect=LLMError("model down")):
+            self.assertEqual(self.quiz(user, lecture_id), 502)
+        self.assertIsNone(self.generated(user, lecture_id)["quiz"])
+        self.assertEqual(self.quiz(user, lecture_id), 200)
+
+    def test_only_your_own_lectures(self):
+        _, lecture_id = self.user_with_lecture("xena")
+        stranger = new_user("yuri")
+        self.assertEqual(self.quiz(stranger, lecture_id), 404)
+        self.assertEqual(stranger.get(f"/api/lectures/{lecture_id}/generated?lang=th")[0], 404)
 
 
 class Attempts(unittest.TestCase):

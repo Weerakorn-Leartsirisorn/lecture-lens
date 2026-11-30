@@ -16,8 +16,8 @@ from . import auth, config, db, generate
 from .ingest import ingest_pdf, lecture_id_of, load_lecture, pdf_path
 from .llm import LLMError
 from .schemas import (
-    Attempt, AttemptCreate, FlashcardRequest, FlashcardsResponse, Health, LectureInfo, LibraryItem, Page,
-    QuizRequest, QuizResponse, Summary, User,
+    Attempt, AttemptCreate, FlashcardRequest, FlashcardsResponse, Generated, Health, Lang, LectureInfo,
+    LibraryItem, Me, Page, QuizRequest, QuizResponse, Summary, User,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -87,8 +87,8 @@ def logout(request: Request, response: Response) -> None:
 
 
 @app.get("/api/me")
-def me(user: CurrentUser) -> User:
-    return user
+def me(user: CurrentUser) -> Me:
+    return Me(**user.model_dump(), summaries_left=max(0, config.SUMMARIES_PER_USER - db.summaries_used(user.id)))
 
 
 # ---------- lectures (each user sees only the ones in their library) ----------
@@ -128,18 +128,18 @@ async def upload(user: CurrentUser, file: UploadFile = File(...)) -> LectureInfo
     except ValueError as e:
         raise HTTPException(400, str(e))
     db.library_add(user.id, lecture.id, filename, lecture.num_pages)
-    return _info(lecture, filename)
+    return _info(user, lecture, filename)
 
 
-def _info(lecture, filename: str) -> LectureInfo:
+def _info(user: User, lecture, filename: str) -> LectureInfo:
     return LectureInfo(id=lecture.id, filename=filename, num_pages=lecture.num_pages,
-                       fallback_pages=lecture.fallback_pages)
+                       fallback_pages=lecture.fallback_pages, has_summary=db.has_summary(user.id, lecture.id))
 
 
 @app.get("/api/lectures/{lecture_id}")
 def get_lecture(user: CurrentUser, lecture_id: str) -> LectureInfo:
     lecture = _lecture(user, lecture_id)
-    return _info(lecture, db.library_entry(user.id, lecture_id)["filename"])
+    return _info(user, lecture, db.library_entry(user.id, lecture_id)["filename"])
 
 
 @app.get("/api/library")
@@ -166,8 +166,9 @@ def add_attempt(user: CurrentUser, lecture_id: str, attempt: AttemptCreate) -> A
     return db.attempt_add(user.id, lecture_id, attempt)
 
 
-@app.get("/api/lectures/{lecture_id}/summary")
-async def get_summary(user: CurrentUser, lecture_id: str) -> Summary:
+@app.post("/api/lectures/{lecture_id}/summary")
+async def make_summary(user: CurrentUser, lecture_id: str) -> Summary:
+    """Uses one of the user's SUMMARIES_PER_USER slots, unless they already made this one."""
     lecture = _lecture(user, lecture_id)
     claim = db.claim_summary(user.id, lecture_id, config.SUMMARIES_PER_USER)
     if claim == "denied":
@@ -181,22 +182,69 @@ async def get_summary(user: CurrentUser, lecture_id: str) -> Summary:
         raise _model_error(e)
 
 
-@app.post("/api/lectures/{lecture_id}/quiz")
-async def make_quiz(user: CurrentUser, lecture_id: str, req: QuizRequest) -> QuizResponse:
+@app.get("/api/lectures/{lecture_id}/summary")
+async def get_summary(user: CurrentUser, lecture_id: str) -> Summary:
+    """A summary this user already made. 409 until they make one (POST)."""
+    lecture = _lecture(user, lecture_id)
+    if not db.has_summary(user.id, lecture_id):
+        raise HTTPException(409, "no summary for this lecture yet")
     try:
-        q = await generate.quiz(_lecture(user, lecture_id), req.lang, req.n, req.focus_pages, difficulty=req.difficulty)
+        return await generate.summary(lecture)
     except LLMError as e:
         raise _model_error(e)
-    return QuizResponse(questions=q.questions, stats=generate.stats(q.questions))
+
+
+@app.get("/api/lectures/{lecture_id}/generated")
+def get_generated(user: CurrentUser, lecture_id: str, lang: Lang) -> Generated:
+    _lecture(user, lecture_id)
+    made = db.generated(user.id, lecture_id, lang)
+    return Generated(
+        quiz=QuizResponse.model_validate_json(made["quiz"]) if "quiz" in made else None,
+        practice=QuizResponse.model_validate_json(made["practice"]) if "practice" in made else None,
+        cards=FlashcardsResponse.model_validate_json(made["cards"]) if "cards" in made else None,
+    )
+
+
+NAMES = {"quiz": "quiz", "practice": "mistakes practice set", "cards": "flashcard deck"}
+
+
+async def _once(user: User, lecture_id: str, kind: db.Kind, lang: str, make):
+    """Make it if this user hasn't made this kind for this lecture and language; keep it."""
+    if not db.claim_generated(user.id, lecture_id, kind, lang):
+        raise HTTPException(429, f"you already made the {lang.upper()} {NAMES[kind]} for this lecture")
+    try:
+        result = await make()
+    except BaseException as e:
+        db.release_generated(user.id, lecture_id, kind, lang)
+        if isinstance(e, LLMError):
+            raise _model_error(e)
+        raise
+    db.save_generated(user.id, lecture_id, kind, lang, result.model_dump_json())
+    return result
+
+
+@app.post("/api/lectures/{lecture_id}/quiz")
+async def make_quiz(user: CurrentUser, lecture_id: str, req: QuizRequest) -> QuizResponse:
+    """One quiz and one practice set (focus_pages set) per lecture and language."""
+    lecture = _lecture(user, lecture_id)
+
+    async def make():
+        q = await generate.quiz(lecture, req.lang, req.n, req.focus_pages, difficulty=req.difficulty)
+        return QuizResponse(questions=q.questions, stats=generate.stats(q.questions))
+
+    return await _once(user, lecture_id, "practice" if req.focus_pages else "quiz", req.lang, make)
 
 
 @app.post("/api/lectures/{lecture_id}/flashcards")
 async def make_flashcards(user: CurrentUser, lecture_id: str, req: FlashcardRequest) -> FlashcardsResponse:
-    try:
-        f = await generate.flashcards(_lecture(user, lecture_id), req.lang, req.n)
-    except LLMError as e:
-        raise _model_error(e)
-    return FlashcardsResponse(cards=f.cards, stats=generate.stats(f.cards))
+    """One deck per lecture and language."""
+    lecture = _lecture(user, lecture_id)
+
+    async def make():
+        f = await generate.flashcards(lecture, req.lang, req.n)
+        return FlashcardsResponse(cards=f.cards, stats=generate.stats(f.cards))
+
+    return await _once(user, lecture_id, "cards", req.lang, make)
 
 
 @app.get("/api/lectures/{lecture_id}/pages/{page}")

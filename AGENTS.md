@@ -7,7 +7,7 @@ quiz and flashcards. Every quiz question / flashcard cites source_page + a verba
 - app/ingest.py: PDF -> page text (Files API + Muse Spark, cached in data/)
 - app/generate.py: prompts + evidence verification (evidence_found)
 - app/main.py: API routes; serves the built frontend from web/dist
-- app/auth.py: Google sign-in;  app/db.py: SQLite (users, sessions, library, attempts) in DATA_DIR/app.db
+- app/auth.py: Google sign-in;  app/db.py: SQLite (users, sessions, library, usage limits, saved quizzes/decks, attempts) in DATA_DIR/app.db
 - web/: React + TypeScript + shadcn/ui (Vite). API types in web/src/api/schema.d.ts are
   generated: after changing app/schemas.py or a route, run `cd web && npm run gen:api`
 

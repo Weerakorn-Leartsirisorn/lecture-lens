@@ -8,7 +8,8 @@ export type QuizRequest = Schemas['QuizRequest']
 export type QuizResponse = Schemas['QuizResponse']
 export type FlashcardRequest = Schemas['FlashcardRequest']
 export type FlashcardsResponse = Schemas['FlashcardsResponse']
-export type User = Schemas['User']
+export type Me = Schemas['Me']
+export type Generated = Schemas['Generated']
 export type LibraryItem = Schemas['LibraryItem']
 export type Attempt = Schemas['Attempt']
 export type AttemptCreate = Schemas['AttemptCreate']
@@ -43,7 +44,7 @@ const postJson = (body: unknown): RequestInit => ({
 })
 
 export const api = {
-  me: () => request<User>('/api/me'),
+  me: () => request<Me>('/api/me'),
   logout: () => request<void>('/api/auth/logout', { method: 'POST' }),
   upload(file: File) {
     const form = new FormData()
@@ -56,6 +57,8 @@ export const api = {
   attempts: (id: string) => request<Attempt[]>(`/api/lectures/${id}/attempts`),
   addAttempt: (id: string, body: AttemptCreate) => request<Attempt>(`/api/lectures/${id}/attempts`, postJson(body)),
   summary: (id: string) => request<Summary>(`/api/lectures/${id}/summary`),
+  makeSummary: (id: string) => request<Summary>(`/api/lectures/${id}/summary`, { method: 'POST' }),
+  generated: (id: string, lang: 'th' | 'en') => request<Generated>(`/api/lectures/${id}/generated?lang=${lang}`),
   quiz: (id: string, body: QuizRequest) => request<QuizResponse>(`/api/lectures/${id}/quiz`, postJson(body)),
   flashcards: (id: string, body: FlashcardRequest) =>
     request<FlashcardsResponse>(`/api/lectures/${id}/flashcards`, postJson(body)),

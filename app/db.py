@@ -49,6 +49,15 @@ CREATE TABLE IF NOT EXISTS summaries (  -- which lectures' summaries each user h
   granted_at  INTEGER NOT NULL,
   PRIMARY KEY (user_id, lecture_id)
 );
+CREATE TABLE IF NOT EXISTS generated (  -- one quiz, practice set and deck per lecture, language and user
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id  TEXT NOT NULL,
+  kind        TEXT NOT NULL,  -- quiz | practice | cards
+  lang        TEXT NOT NULL,
+  body        TEXT,           -- the response JSON; NULL while the model is still writing it
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, lecture_id, kind, lang)
+);
 CREATE TABLE IF NOT EXISTS attempts (
   id          INTEGER PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -195,10 +204,59 @@ def claim_summary(user_id: int, lecture_id: str, limit: int) -> Literal["had", "
         return "had" if had else "denied"
 
 
+def has_summary(user_id: int, lecture_id: str) -> bool:
+    with _db() as con:
+        return con.execute(
+            "SELECT 1 FROM summaries WHERE user_id = ? AND lecture_id = ?", (user_id, lecture_id)
+        ).fetchone() is not None
+
+
+def summaries_used(user_id: int) -> int:
+    with _db() as con:
+        return con.execute("SELECT count(*) FROM summaries WHERE user_id = ?", (user_id,)).fetchone()[0]
+
+
 def release_summary(user_id: int, lecture_id: str) -> None:
     """Give back a slot claimed for a summary that then failed."""
     with _db() as con:
         con.execute("DELETE FROM summaries WHERE user_id = ? AND lecture_id = ?", (user_id, lecture_id))
+
+
+# ---------- quiz, practice set, flashcards: one each per lecture and language ----------
+
+Kind = Literal["quiz", "practice", "cards"]
+
+
+def claim_generated(user_id: int, lecture_id: str, kind: Kind, lang: str) -> bool:
+    """Reserve the one slot before calling the model, so a double click can't make two."""
+    with _db() as con:
+        return con.execute(
+            "INSERT INTO generated (user_id, lecture_id, kind, lang, created_at) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT DO NOTHING",
+            (user_id, lecture_id, kind, lang, int(time.time())),
+        ).rowcount == 1
+
+
+def save_generated(user_id: int, lecture_id: str, kind: Kind, lang: str, body: str) -> None:
+    with _db() as con:
+        con.execute("UPDATE generated SET body = ? WHERE user_id = ? AND lecture_id = ? AND kind = ? AND lang = ?",
+                    (body, user_id, lecture_id, kind, lang))
+
+
+def release_generated(user_id: int, lecture_id: str, kind: Kind, lang: str) -> None:
+    with _db() as con:
+        con.execute("DELETE FROM generated WHERE user_id = ? AND lecture_id = ? AND kind = ? AND lang = ?",
+                    (user_id, lecture_id, kind, lang))
+
+
+def generated(user_id: int, lecture_id: str, lang: str) -> dict[str, str]:
+    """kind -> response JSON, for the ones that are finished."""
+    with _db() as con:
+        rows = con.execute(
+            "SELECT kind, body FROM generated WHERE user_id = ? AND lecture_id = ? AND lang = ? AND body IS NOT NULL",
+            (user_id, lecture_id, lang),
+        ).fetchall()
+    return {r["kind"]: r["body"] for r in rows}
 
 
 # ---------- quiz attempts ----------

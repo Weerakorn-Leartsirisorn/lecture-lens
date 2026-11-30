@@ -151,8 +151,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Summary */
+        /**
+         * Get Summary
+         * @description A summary this user already made. 409 until they make one (POST).
+         */
         get: operations["get_summary_api_lectures__lecture_id__summary_get"];
+        put?: never;
+        /**
+         * Make Summary
+         * @description Uses one of the user's SUMMARIES_PER_USER slots, unless they already made this one.
+         */
+        post: operations["make_summary_api_lectures__lecture_id__summary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/lectures/{lecture_id}/generated": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Generated */
+        get: operations["get_generated_api_lectures__lecture_id__generated_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -170,7 +194,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make Quiz */
+        /**
+         * Make Quiz
+         * @description One quiz and one practice set (focus_pages set) per lecture and language.
+         */
         post: operations["make_quiz_api_lectures__lecture_id__quiz_post"];
         delete?: never;
         options?: never;
@@ -187,7 +214,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Make Flashcards */
+        /**
+         * Make Flashcards
+         * @description One deck per lecture and language.
+         */
         post: operations["make_flashcards_api_lectures__lecture_id__flashcards_post"];
         delete?: never;
         options?: never;
@@ -310,6 +340,15 @@ export interface components {
             cards: components["schemas"]["Flashcard"][];
             stats: components["schemas"]["Stats"];
         };
+        /**
+         * Generated
+         * @description What this user made for one lecture in one language. Each can be made once.
+         */
+        Generated: {
+            quiz: components["schemas"]["QuizResponse"] | null;
+            practice: components["schemas"]["QuizResponse"] | null;
+            cards: components["schemas"]["FlashcardsResponse"] | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -345,6 +384,8 @@ export interface components {
             num_pages: number;
             /** Fallback Pages */
             fallback_pages: number[];
+            /** Has Summary */
+            has_summary: boolean;
         };
         /** LibraryItem */
         LibraryItem: {
@@ -356,6 +397,19 @@ export interface components {
             num_pages: number;
             /** Added At */
             added_at: number;
+        };
+        /** Me */
+        Me: {
+            /** Id */
+            id: number;
+            /** Email */
+            email: string;
+            /** Name */
+            name: string;
+            /** Picture */
+            picture: string;
+            /** Summaries Left */
+            summaries_left: number;
         };
         /** Page */
         Page: {
@@ -449,17 +503,6 @@ export interface components {
             /** Pages */
             pages: number[];
         };
-        /** User */
-        User: {
-            /** Id */
-            id: number;
-            /** Email */
-            email: string;
-            /** Name */
-            name: string;
-            /** Picture */
-            picture: string;
-        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -515,7 +558,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["Me"];
                 };
             };
         };
@@ -737,6 +780,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Summary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_summary_api_lectures__lecture_id__summary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lecture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_generated_api_lectures__lecture_id__generated_get: {
+        parameters: {
+            query: {
+                lang: "th" | "en";
+            };
+            header?: never;
+            path: {
+                lecture_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Generated"];
                 };
             };
             /** @description Validation Error */

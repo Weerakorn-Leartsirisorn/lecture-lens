@@ -1,6 +1,7 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { api, type FlashcardsResponse } from '@/api/client'
+import { api, type Generated } from '@/api/client'
+import { generatedKey, useGenerated } from '@/api/queries'
 import { EvidenceQuote } from '@/components/evidence'
 import { ErrorCard, LoadingCard } from '@/components/status'
 import { Button } from '@/components/ui/button'
@@ -9,31 +10,36 @@ import { useLang, type Lang } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 const DECK_SIZE = 15
-type Deck = { cards: FlashcardsResponse; index: number; flipped: boolean }
+type Position = { index: number; flipped: boolean }
+const START: Position = { index: 0, flipped: false }
 
 const FACE =
   'col-start-1 row-start-1 flex h-80 overflow-y-auto rounded-[14px] border bg-card px-[22px] py-5 text-center leading-[1.7] shadow-sm [backface-visibility:hidden]'
 
 export function CardsView({ lectureId }: { lectureId: string }) {
   const { lang, t } = useLang()
-  // One deck per language, each remembering its position, like the original app.
-  const [decks, setDecks] = useState<Partial<Record<Lang, Deck>>>({})
+  // One deck per lecture and language, kept on the server (it can be made once). Each language's deck
+  // remembers its position here.
+  const queryClient = useQueryClient()
+  const generated = useGenerated(lectureId, lang)
+  const [positions, setPositions] = useState<Record<Lang, Position>>({ th: START, en: START })
   const cardRef = useRef<HTMLDivElement>(null)
   const generate = useMutation({
     mutationFn: (l: Lang) => api.flashcards(lectureId, { lang: l, n: DECK_SIZE }),
-    onSuccess: (cards, l) => setDecks((d) => ({ ...d, [l]: { cards, index: 0, flipped: false } })),
+    onSuccess: (cards, l) => queryClient.setQueryData<Generated>(generatedKey(lectureId, l), (g) => g && { ...g, cards }),
   })
-  const deck = decks[lang]
+  const cards = generated.data?.cards
+  const pos = positions[lang]
 
-  const update = (patch: Partial<Deck>) => setDecks((d) => (d[lang] ? { ...d, [lang]: { ...d[lang], ...patch } } : d))
+  const update = (patch: Partial<Position>) => setPositions((p) => ({ ...p, [lang]: { ...p[lang], ...patch } }))
   const go = (delta: number) => {
-    if (!deck) return
-    const index = deck.index + delta
-    if (index < 0 || index >= deck.cards.cards.length) return
+    if (!cards) return
+    const index = pos.index + delta
+    if (index < 0 || index >= cards.cards.length) return
     update({ index, flipped: false })
     cardRef.current?.focus({ preventScroll: true })
   }
-  const flip = () => deck && update({ flipped: !deck.flipped })
+  const flip = () => cards && update({ flipped: !pos.flipped })
 
   // Arrow keys move through the deck whenever the card is on screen, wherever focus is (except text
   // fields). Visibility is read at key time, so a hidden tab never reacts, even mid tab switch.
@@ -54,22 +60,25 @@ export function CardsView({ lectureId }: { lectureId: string }) {
   }, [])
 
   if (generate.isPending && generate.variables === lang) return <LoadingCard text={t('loadingCards')} />
-  if (!deck) {
+  if (generated.isPending) return <LoadingCard text="…" />
+  if (generated.isError) return <ErrorCard error={generated.error} />
+  if (!cards) {
     return (
       <div className="flex flex-col gap-3.5">
         {generate.isError && generate.variables === lang && <ErrorCard error={generate.error} />}
         <Card className="px-4 py-4 sm:px-[22px] sm:py-5">
-          <div>
+          <div className="flex flex-wrap items-center gap-3">
             <Button size="lg" className="h-10 px-[18px] text-base font-semibold" onClick={() => generate.mutate(lang)}>
               {t('makeCards')}
             </Button>
+            <span className="text-sm text-muted-foreground">{t('cardsOnce')}</span>
           </div>
         </Card>
       </div>
     )
   }
 
-  const { cards, index, flipped } = deck
+  const { index, flipped } = pos
   const card = cards.cards[index]
   const count = cards.cards.length
   return (
