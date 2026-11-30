@@ -8,6 +8,7 @@ import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Literal
 
 from . import config
 from .schemas import Attempt, AttemptCreate, User
@@ -42,6 +43,12 @@ CREATE TABLE IF NOT EXISTS uploads (  -- append-only, for the daily limit: remov
   uploaded_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS uploads_by_user ON uploads (user_id, uploaded_at);
+CREATE TABLE IF NOT EXISTS summaries (  -- which lectures' summaries each user has used a slot on
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id  TEXT NOT NULL,
+  granted_at  INTEGER NOT NULL,
+  PRIMARY KEY (user_id, lecture_id)
+);
 CREATE TABLE IF NOT EXISTS attempts (
   id          INTEGER PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -165,6 +172,33 @@ def uploads_since(user_id: int, since: int) -> int:
         return con.execute(
             "SELECT count(*) FROM uploads WHERE user_id = ? AND uploaded_at >= ?", (user_id, since)
         ).fetchone()[0]
+
+
+# ---------- summaries ----------
+
+
+def claim_summary(user_id: int, lecture_id: str, limit: int) -> Literal["had", "new", "denied"]:
+    """Use one of the user's summary slots on this lecture. One INSERT does the count and the claim,
+    so two requests at once can't both take the last slot."""
+    with _db() as con:
+        claimed = con.execute(
+            """INSERT INTO summaries (user_id, lecture_id, granted_at)
+               SELECT ?, ?, ? WHERE (SELECT count(*) FROM summaries WHERE user_id = ?) < ?
+               ON CONFLICT (user_id, lecture_id) DO NOTHING""",
+            (user_id, lecture_id, int(time.time()), user_id, limit),
+        ).rowcount
+        if claimed:
+            return "new"
+        had = con.execute(
+            "SELECT 1 FROM summaries WHERE user_id = ? AND lecture_id = ?", (user_id, lecture_id)
+        ).fetchone()
+        return "had" if had else "denied"
+
+
+def release_summary(user_id: int, lecture_id: str) -> None:
+    """Give back a slot claimed for a summary that then failed."""
+    with _db() as con:
+        con.execute("DELETE FROM summaries WHERE user_id = ? AND lecture_id = ?", (user_id, lecture_id))
 
 
 # ---------- quiz attempts ----------

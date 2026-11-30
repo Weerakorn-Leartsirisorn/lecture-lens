@@ -167,10 +167,17 @@ def add_attempt(user: CurrentUser, lecture_id: str, attempt: AttemptCreate) -> A
 
 
 @app.get("/api/lectures/{lecture_id}/summary")
-async def get_summary(user: CurrentUser, lecture_id: str, refresh: bool = False) -> Summary:
+async def get_summary(user: CurrentUser, lecture_id: str) -> Summary:
+    lecture = _lecture(user, lecture_id)
+    claim = db.claim_summary(user.id, lecture_id, config.SUMMARIES_PER_USER)
+    if claim == "denied":
+        raise HTTPException(429, f"you have used all {config.SUMMARIES_PER_USER} summaries on your account; "
+                                 "the quiz and flashcards still work")
     try:
-        return await generate.summary(_lecture(user, lecture_id), refresh)
+        return await generate.summary(lecture)
     except LLMError as e:
+        if claim == "new":
+            db.release_summary(user.id, lecture_id)
         raise _model_error(e)
 
 

@@ -83,7 +83,9 @@ Add one authorized redirect URI per place the app runs:
 (`npm run dev`) and `http://localhost:8000/api/auth/google/callback` (built app).
 Every API route except `/api/health` and sign-in returns 401 without a session. Each user sees only
 the lectures in their own library; the PDF and its caches are shared by content hash, so the same
-PDF uploaded twice is read once. `UPLOADS_PER_DAY` (default 10) limits new lectures per user.
+PDF uploaded twice is read once. `UPLOADS_PER_DAY` (default 10) limits new lectures per user, and
+`SUMMARIES_PER_USER` (default 2) limits how many lectures each user can get a summary for, in total.
+Reopening a summary you already have is free, and a failed one doesn't count.
 
 ## API
 | Method | Path | |
@@ -94,7 +96,7 @@ PDF uploaded twice is read once. `UPLOADS_PER_DAY` (default 10) limits new lectu
 | GET | `/api/library` | your lectures, newest first |
 | DELETE | `/api/library/{id}` | remove a lecture and its quiz history from your library |
 | POST | `/api/lectures` | upload PDF → `{id, filename, num_pages}`, adds it to your library |
-| GET | `/api/lectures/{id}/summary` | bilingual summary (cached) |
+| GET | `/api/lectures/{id}/summary` | bilingual summary (cached); 429 past `SUMMARIES_PER_USER` |
 | POST | `/api/lectures/{id}/quiz` | `{lang: "th"\|"en", n, focus_pages}` |
 | POST | `/api/lectures/{id}/flashcards` | `{lang, n}` |
 | GET | `/api/lectures/{id}/pdf` | original slides |

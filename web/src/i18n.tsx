@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 export type Lang = 'th' | 'en'
 
 // Strings carried over from static/index.html. "\n" is a line break; U+2060 (word joiner)
-// keeps "แฟลชการ์ด" on one line in the narrow-screen headline.
+// keeps "แฟลชการ์ด" and "ควิซ" on one line (the browser's Thai dictionary doesn't know them).
 const T = {
   th: {
     overview: 'ภาพรวม', terms: 'คำสำคัญ', makeQuiz: 'สร้างควิซ', numQ: 'จำนวนข้อ', diffQ: 'ความยาก',
@@ -18,12 +18,13 @@ const T = {
     viewerHint: 'สไลด์ · คลิกเลขหน้า (p.) เพื่อเปิดหน้านั้น',
     reading: 'กำลังอ่านสไลด์ทุกหน้า… (ประมาณ 30–90 วินาที)', uploadFail: 'อัปโหลดไม่สำเร็จ',
     notFound: 'ไม่พบเลกเชอร์นี้ กรุณาอัปโหลดใหม่', prev: '← ก่อนหน้า', next: 'ถัดไป →',
-    signIn: 'เข้าสู่ระบบด้วย Google', signInSub: 'เข้าสู่ระบบเพื่อเก็บเลกเชอร์และผลควิซของคุณไว้ในบัญชี',
+    signIn: 'เข้าสู่ระบบด้วย Google', signInSub: 'เข้าสู่ระบบเพื่อเก็บเลกเชอร์และผลค⁠วิ⁠ซของคุณไว้ในบัญชี',
     signInFailed: 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง', signOut: 'ออกจากระบบ',
     myLectures: 'เลกเชอร์ของฉัน', noLectures: 'ยังไม่มีเลกเชอร์ อัปโหลดสไลด์ไฟล์แรกได้เลย', pages: 'หน้า',
     remove: 'ลบ', removeConfirm: 'ลบเลกเชอร์นี้และประวัติควิซออกจากรายการของคุณ?',
     history: 'ประวัติควิซ', wrongOn: 'ตอบผิดหน้า', allCorrect: 'ถูกทุกข้อ', practiceThese: 'ฝึกหน้าเหล่านี้',
     saveFail: 'บันทึกคะแนนไม่สำเร็จ',
+    summaryLimit: 'บัญชีของคุณใช้สิทธิ์สรุปครบแล้ว เลกเชอร์นี้ยังทำค⁠วิ⁠ซและแฟลชการ์ดได้ตามปกติ',
   },
   en: {
     overview: 'Overview', terms: 'Key terms', makeQuiz: 'Generate quiz', numQ: 'Questions', diffQ: 'Difficulty',
@@ -44,6 +45,7 @@ const T = {
     remove: 'Remove', removeConfirm: 'Remove this lecture and its quiz history from your list?',
     history: 'Quiz history', wrongOn: 'Wrong on', allCorrect: 'All correct', practiceThese: 'Practice these pages',
     saveFail: "Couldn't save your score",
+    summaryLimit: "You've used all the summaries on your account. The quiz and flashcards still work for this lecture.",
   },
 } satisfies Record<Lang, Record<string, string>>
 
