@@ -18,12 +18,13 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="lecture-lens-test-"))
 os.environ.update(DATA_DIR=str(TMP), GOOGLE_CLIENT_ID="cid-123", GOOGLE_CLIENT_SECRET="secret-xyz",
-                  UPLOADS_PER_DAY="2", FRONTEND_DIR=str(TMP / "no-frontend"), MODEL_API_KEY="")
+                  UPLOADS_PER_DAY="3", SUMMARIES_PER_USER="2", FRONTEND_DIR=str(TMP / "no-frontend"), MODEL_API_KEY="")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import uvicorn  # noqa: E402
@@ -31,7 +32,8 @@ from pypdf import PdfWriter  # noqa: E402
 
 from app import auth, config, main  # noqa: E402
 from app.ingest import lecture_id_of  # noqa: E402
-from app.schemas import Lecture, Page  # noqa: E402
+from app.llm import LLMError  # noqa: E402
+from app.schemas import Lecture, Page, Summary, SummarySection  # noqa: E402
 
 
 def free_port() -> int:
@@ -105,6 +107,9 @@ def seed_lecture(pages: int) -> tuple[str, bytes]:
                       source={str(i + 1): "model" for i in range(pages)})
     (config.LECTURES / f"{lecture_id}.json").write_text(lecture.model_dump_json())
     (config.UPLOADS / f"{lecture_id}.pdf").write_bytes(data)
+    summary = Summary(overview_th="ภาพรวม", overview_en="Overview", sections=[
+        SummarySection(title_th="หัวข้อ", title_en="Topic", points_th=["ข้อ"], points_en=["point"], pages=[1])])
+    (config.LECTURES / f"{lecture_id}.summary.json").write_text(summary.model_dump_json())
     return lecture_id, data
 
 
@@ -299,13 +304,13 @@ class Library(unittest.TestCase):
 
 
 class DailyUploadLimit(unittest.TestCase):
-    """UPLOADS_PER_DAY=2 in this module."""
+    """UPLOADS_PER_DAY=3 in this module."""
 
     def test_new_lectures_over_the_limit_are_refused(self):
         erin = signed_in("erin")
-        for lecture_id, data in LECTURES[:2]:
+        for lecture_id, data in LECTURES[:3]:
             self.assertEqual(erin.upload("x.pdf", data)[0], 200)
-        status, _, body = erin.upload("x.pdf", LECTURES[2][1])
+        status, _, body = erin.upload("x.pdf", LECTURES[3][1])
         self.assertEqual(status, 429, body)
         self.assertEqual(erin.upload("renamed.pdf", LECTURES[0][1])[0], 200, "re-adding one you have is free")
 
@@ -313,11 +318,61 @@ class DailyUploadLimit(unittest.TestCase):
         user = Browser()
         PROFILES["code-frank"] = profile("frank")
         user.sign_in("code-frank")
-        for lecture_id, data in LECTURES[:2]:
+        for lecture_id, data in LECTURES[:3]:
             self.assertEqual(user.upload("x.pdf", data)[0], 200)
             user.request("DELETE", f"/api/library/{lecture_id}")
         status, _, body = user.upload("x.pdf", LECTURES[3][1])
-        self.assertEqual(status, 429, f"2 uploads today, then removed: a third must still be refused ({body})")
+        self.assertEqual(status, 429, f"3 uploads today, then removed: a fourth must still be refused ({body})")
+
+
+def new_user(name: str) -> Browser:
+    PROFILES[f"code-{name}"] = profile(name)
+    return signed_in(name)
+
+
+class SummaryLimit(unittest.TestCase):
+    """SUMMARIES_PER_USER=2 in this module: two lectures' summaries per user, ever."""
+
+    def summary(self, user: Browser, lecture_id: str) -> int:
+        return user.get(f"/api/lectures/{lecture_id}/summary")[0]
+
+    def test_a_third_lecture_gets_no_summary_but_the_first_two_still_open(self):
+        user = new_user("heidi")
+        for lecture_id, data in LECTURES[:3]:
+            user.upload("x.pdf", data)
+        self.assertEqual(self.summary(user, LECTURES[0][0]), 200)
+        self.assertEqual(self.summary(user, LECTURES[1][0]), 200)
+        status, _, body = user.get(f"/api/lectures/{LECTURES[2][0]}/summary")
+        self.assertEqual(status, 429, body)
+        self.assertEqual(self.summary(user, LECTURES[0][0]), 200, "reopening a summary you have is free")
+        self.assertEqual(user.post_json(f"/api/lectures/{LECTURES[2][0]}/attempts",
+                                        {"lang": "th", "correct": 1, "total": 1})[0], 201, "the lecture itself still works")
+
+    def test_the_limit_is_per_user(self):
+        ivan, judy = new_user("ivan"), new_user("judy")
+        for user in (ivan, judy):
+            for lecture_id, data in LECTURES[:2]:
+                user.upload("x.pdf", data)
+                self.assertEqual(self.summary(user, lecture_id), 200)
+
+    def test_removing_a_lecture_does_not_free_a_summary(self):
+        user = new_user("mallory")
+        for lecture_id, data in LECTURES[:3]:
+            user.upload("x.pdf", data)
+        self.summary(user, LECTURES[0][0])
+        self.summary(user, LECTURES[1][0])
+        user.request("DELETE", f"/api/library/{LECTURES[0][0]}")
+        self.assertEqual(self.summary(user, LECTURES[2][0]), 429)
+
+    def test_a_failed_summary_does_not_use_a_slot(self):
+        user = new_user("niaj")
+        for lecture_id, data in LECTURES[:3]:
+            user.upload("x.pdf", data)
+        with mock.patch("app.generate.summary", side_effect=LLMError("model down")):
+            self.assertEqual(self.summary(user, LECTURES[0][0]), 502)
+        self.assertEqual(self.summary(user, LECTURES[1][0]), 200)
+        self.assertEqual(self.summary(user, LECTURES[2][0]), 200, "the failed one gave its slot back")
+        self.assertEqual(self.summary(user, LECTURES[0][0]), 429)
 
 
 class Attempts(unittest.TestCase):
