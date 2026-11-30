@@ -9,6 +9,9 @@ export type QuizResponse = Schemas['QuizResponse']
 export type FlashcardRequest = Schemas['FlashcardRequest']
 export type FlashcardsResponse = Schemas['FlashcardsResponse']
 export type User = Schemas['User']
+export type LibraryItem = Schemas['LibraryItem']
+export type Attempt = Schemas['Attempt']
+export type AttemptCreate = Schemas['AttemptCreate']
 
 export class ApiError extends Error {
   readonly status: number
@@ -48,6 +51,10 @@ export const api = {
     return request<LectureInfo>('/api/lectures', { method: 'POST', body: form })
   },
   lecture: (id: string) => request<LectureInfo>(`/api/lectures/${id}`),
+  library: () => request<LibraryItem[]>('/api/library'),
+  removeFromLibrary: (id: string) => request<void>(`/api/library/${id}`, { method: 'DELETE' }),
+  attempts: (id: string) => request<Attempt[]>(`/api/lectures/${id}/attempts`),
+  addAttempt: (id: string, body: AttemptCreate) => request<Attempt>(`/api/lectures/${id}/attempts`, postJson(body)),
   summary: (id: string) => request<Summary>(`/api/lectures/${id}/summary`),
   quiz: (id: string, body: QuizRequest) => request<QuizResponse>(`/api/lectures/${id}/quiz`, postJson(body)),
   flashcards: (id: string, body: FlashcardRequest) =>

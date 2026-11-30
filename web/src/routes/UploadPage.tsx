@@ -1,14 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { api } from '@/api/client'
-import { lectureKey } from '@/api/queries'
+import { lectureKey, libraryKey } from '@/api/queries'
 import { AppHeader } from '@/components/AppHeader'
 import { Spinner } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { useLang } from '@/i18n'
-import { lastLecture } from '@/lib/lastLecture'
 import { cn } from '@/lib/utils'
+import { LibraryList } from './LibraryList'
 
 export function UploadPage() {
   const { t } = useLang()
@@ -16,12 +16,12 @@ export function UploadPage() {
   const queryClient = useQueryClient()
   const input = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
-  const last = lastLecture.get()
 
   const upload = useMutation({
     mutationFn: api.upload,
     onSuccess: (info) => {
       queryClient.setQueryData(lectureKey(info.id), info)
+      void queryClient.invalidateQueries({ queryKey: libraryKey })
       navigate(`/lecture/${info.id}`)
     },
   })
@@ -75,14 +75,8 @@ export function UploadPage() {
               {t('uploadFail')}: {upload.error.message}
             </div>
           )}
-          {last && !upload.isPending && (
-            <div className="mt-6 text-sm">
-              <Link to={`/lecture/${last.id}`} className="text-primary underline-offset-4 hover:underline">
-                {t('continueLast')}: {last.filename}
-              </Link>
-            </div>
-          )}
         </div>
+        <LibraryList />
       </main>
     </>
   )

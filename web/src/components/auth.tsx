@@ -6,7 +6,6 @@ import { AppHeader } from '@/components/AppHeader'
 import { ErrorCard, LoadingCard } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { useLang } from '@/i18n'
-import { lastLecture } from '@/lib/lastLecture'
 
 /** Renders the app for a signed-in user, the sign-in page otherwise. */
 export function RequireUser({ children }: { children: ReactNode }) {
@@ -62,7 +61,6 @@ export function UserMenu({ user }: { user: User }) {
   const { t } = useLang()
   const signOut = async () => {
     await api.logout()
-    lastLecture.clear() // it may belong to this account
     window.location.assign('/') // a full reload drops every cached query and quiz in memory
   }
   return (
