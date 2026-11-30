@@ -20,3 +20,17 @@ export function useLecture(id: string) {
 export function useSummary(id: string) {
   return useQuery({ queryKey: ['summary', id], queryFn: () => api.summary(id), staleTime: Infinity, retry: false })
 }
+
+// Change when the user uploads or removes a lecture: those mutations invalidate this key.
+export const libraryKey = ['library'] as const
+
+export function useLibrary() {
+  return useQuery({ queryKey: libraryKey, queryFn: api.library })
+}
+
+// Change when a quiz is finished: QuizView saves the attempt and invalidates this key.
+export const attemptsKey = (id: string) => ['attempts', id] as const
+
+export function useAttempts(id: string) {
+  return useQuery({ queryKey: attemptsKey(id), queryFn: () => api.attempts(id) })
+}

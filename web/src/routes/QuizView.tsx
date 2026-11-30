@@ -1,12 +1,14 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, type QuizRequest, type QuizResponse } from '@/api/client'
+import { api, type AttemptCreate, type QuizRequest, type QuizResponse } from '@/api/client'
+import { attemptsKey, useAttempts } from '@/api/queries'
 import { EvidenceQuote } from '@/components/evidence'
 import { ErrorCard, LoadingCard } from '@/components/status'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Segmented } from '@/components/segmented'
-import { useLang, type Lang } from '@/i18n'
+import { PageChip } from '@/components/viewer'
+import { formatDate, useLang, type Lang } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 type Options = Pick<QuizRequest, 'n' | 'difficulty'>
@@ -34,6 +36,11 @@ export function QuizView({ lectureId }: { lectureId: string }) {
   const generate = useMutation({
     mutationFn: (req: QuizRequest) => api.quiz(lectureId, req),
     onSuccess: (quiz, req) => setSessions((s) => ({ ...s, [req.lang]: { quiz, answers: {} } })),
+  })
+  const queryClient = useQueryClient()
+  const save = useMutation({
+    mutationFn: (a: AttemptCreate) => api.addAttempt(lectureId, a),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: attemptsKey(lectureId) }),
   })
 
   const opts = options[lang]
@@ -73,14 +80,20 @@ export function QuizView({ lectureId }: { lectureId: string }) {
             </Button>
           </div>
         </Card>
+        <AttemptHistory lectureId={lectureId} onPractice={make} />
       </div>
     )
   }
 
   const { quiz, answers } = session
   const score = scoreOf(session)
-  const answer = (i: number, choice: number) =>
-    setSessions((s) => ({ ...s, [lang]: { quiz, answers: { ...answers, [i]: choice } } }))
+  const answer = (i: number, choice: number) => {
+    const next = { quiz, answers: { ...answers, [i]: choice } }
+    setSessions((s) => ({ ...s, [lang]: next }))
+    // Answers lock once given, so the set completes exactly once: save the score then.
+    const done = scoreOf(next)
+    if (done.done) save.mutate({ lang, correct: done.correct, total: done.total, wrong_pages: done.wrongPages })
+  }
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -92,6 +105,7 @@ export function QuizView({ lectureId }: { lectureId: string }) {
         <span className="text-muted-foreground">
           {quiz.stats.verified}/{quiz.stats.total} {t('verified')}
         </span>
+        {save.isError && <span className="text-sm text-destructive">{t('saveFail')}</span>}
         <span className="flex-1" />
         {score.done && score.wrongPages.length > 0 && (
           <Button className="h-10 px-[18px] text-base font-semibold" onClick={() => make(score.wrongPages)}>
@@ -142,5 +156,43 @@ export function QuizView({ lectureId }: { lectureId: string }) {
         )
       })}
     </div>
+  )
+}
+
+/** Past scores on this lecture, newest first. Each set's wrong pages open in the viewer or start a practice set. */
+function AttemptHistory({ lectureId, onPractice }: { lectureId: string; onPractice: (pages: number[]) => void }) {
+  const { lang, t } = useLang()
+  const attempts = useAttempts(lectureId)
+  if (!attempts.data?.length) return null
+  return (
+    <Card className="gap-0 px-4 py-4 text-base sm:px-[22px] sm:py-5">
+      <h3 className="mb-2 font-bold">{t('history')}</h3>
+      <ul className="divide-y">
+        {attempts.data.map((a) => (
+          <li key={`${a.created_at}-${a.lang}-${a.correct}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+            <span className="font-semibold tabular-nums">
+              {a.correct}/{a.total}
+            </span>
+            <span className="rounded-md bg-secondary px-1.5 text-xs uppercase text-muted-foreground">{a.lang}</span>
+            <span className="text-sm text-muted-foreground">{formatDate(a.created_at, lang)}</span>
+            <span className="basis-full text-sm text-muted-foreground">
+              {a.wrong_pages.length ? (
+                <>
+                  <span className="mr-1">{t('wrongOn')}</span>
+                  {a.wrong_pages.map((p) => (
+                    <PageChip key={p} page={p} />
+                  ))}
+                  <Button variant="link" className="h-auto p-0 text-sm" onClick={() => onPractice(a.wrong_pages)}>
+                    {t('practiceThese')}
+                  </Button>
+                </>
+              ) : (
+                t('allCorrect')
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   )
 }

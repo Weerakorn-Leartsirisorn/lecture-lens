@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useLecture } from '@/api/queries'
@@ -7,7 +6,6 @@ import { ErrorCard, LoadingCard } from '@/components/status'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { PdfViewer, useViewerState, ViewerProvider } from '@/components/viewer'
 import { useLang } from '@/i18n'
-import { lastLecture } from '@/lib/lastLecture'
 import { CardsView } from './CardsView'
 import { QuizView } from './QuizView'
 import { SummaryView } from './SummaryView'
@@ -28,11 +26,6 @@ function Lecture({ id }: { id: string }) {
   const tab: Tab = isTab(params.get('tab')) ? (params.get('tab') as Tab) : 'summary'
   const lecture = useLecture(id)
   const viewer = useViewerState()
-
-  useEffect(() => {
-    if (lecture.data) lastLecture.set({ id: lecture.data.id, filename: lecture.data.filename })
-    if (lecture.error instanceof ApiError && lecture.error.status === 404) lastLecture.clear()
-  }, [lecture.data, lecture.error])
 
   if (lecture.isPending) {
     return (

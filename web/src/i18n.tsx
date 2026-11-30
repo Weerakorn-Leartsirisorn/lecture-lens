@@ -17,9 +17,13 @@ const T = {
     newUpload: 'อัปโหลดใหม่', tabSummary: 'สรุป', tabQuiz: 'ควิซ', tabCards: 'แฟลชการ์ด',
     viewerHint: 'สไลด์ · คลิกเลขหน้า (p.) เพื่อเปิดหน้านั้น',
     reading: 'กำลังอ่านสไลด์ทุกหน้า… (ประมาณ 30–90 วินาที)', uploadFail: 'อัปโหลดไม่สำเร็จ',
-    continueLast: 'เปิดต่อ', notFound: 'ไม่พบเลกเชอร์นี้ กรุณาอัปโหลดใหม่', prev: '← ก่อนหน้า', next: 'ถัดไป →',
+    notFound: 'ไม่พบเลกเชอร์นี้ กรุณาอัปโหลดใหม่', prev: '← ก่อนหน้า', next: 'ถัดไป →',
     signIn: 'เข้าสู่ระบบด้วย Google', signInSub: 'เข้าสู่ระบบเพื่อเก็บเลกเชอร์และผลควิซของคุณไว้ในบัญชี',
     signInFailed: 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง', signOut: 'ออกจากระบบ',
+    myLectures: 'เลกเชอร์ของฉัน', noLectures: 'ยังไม่มีเลกเชอร์ อัปโหลดสไลด์ไฟล์แรกได้เลย', pages: 'หน้า',
+    remove: 'ลบ', removeConfirm: 'ลบเลกเชอร์นี้และประวัติควิซออกจากรายการของคุณ?',
+    history: 'ประวัติควิซ', wrongOn: 'ตอบผิดหน้า', allCorrect: 'ถูกทุกข้อ', practiceThese: 'ฝึกหน้าเหล่านี้',
+    saveFail: 'บันทึกคะแนนไม่สำเร็จ',
   },
   en: {
     overview: 'Overview', terms: 'Key terms', makeQuiz: 'Generate quiz', numQ: 'Questions', diffQ: 'Difficulty',
@@ -33,15 +37,25 @@ const T = {
     newUpload: 'New upload', tabSummary: 'Summary', tabQuiz: 'Quiz', tabCards: 'Flashcards',
     viewerHint: 'Slides · click a page number (p.) to open it',
     reading: 'Reading every slide… (about 30–90 seconds)', uploadFail: 'Upload failed',
-    continueLast: 'Continue', notFound: 'Lecture not found. Please upload it again.', prev: '← Previous', next: 'Next →',
+    notFound: 'Lecture not found. Please upload it again.', prev: '← Previous', next: 'Next →',
     signIn: 'Sign in with Google', signInSub: 'Sign in to keep your lectures and quiz scores in your account.',
     signInFailed: 'Sign-in failed. Please try again.', signOut: 'Sign out',
+    myLectures: 'My lectures', noLectures: 'No lectures yet. Upload your first slides above.', pages: 'pages',
+    remove: 'Remove', removeConfirm: 'Remove this lecture and its quiz history from your list?',
+    history: 'Quiz history', wrongOn: 'Wrong on', allCorrect: 'All correct', practiceThese: 'Practice these pages',
+    saveFail: "Couldn't save your score",
   },
 } satisfies Record<Lang, Record<string, string>>
 
 export type TextKey = keyof typeof T.th
 
 type LangState = { lang: Lang; setLang: (l: Lang) => void; t: (k: TextKey) => string }
+/** Dates in the reader's language (Thai uses the Buddhist calendar, as Thai students expect). */
+export const formatDate = (unixSeconds: number, lang: Lang) =>
+  new Intl.DateTimeFormat(lang === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    unixSeconds * 1000,
+  )
+
 const LangContext = createContext<LangState | null>(null)
 const STORAGE_KEY = 'll_lang'
 

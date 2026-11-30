@@ -18,6 +18,8 @@ Students can't tell which AI-generated question is actually covered in their exa
    the explanation, the **exact quote from the slide**, and a link that opens that page.
 4. **Practice my mistakes** — one click builds a new quiz focused only on the pages you got wrong.
 5. **Flashcards** — flip cards, each traced to its source page.
+6. **Your library** — sign in with Google. Your lectures and quiz scores stay in your account, and
+   each past quiz lists the pages you got wrong, ready to practice again.
 
 ## How it works
 ```
