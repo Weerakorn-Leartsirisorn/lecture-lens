@@ -17,8 +17,19 @@ export function useLecture(id: string) {
   return useQuery({ queryKey: lectureKey(id), queryFn: () => api.lecture(id), staleTime: Infinity, retry: false })
 }
 
-export function useSummary(id: string) {
-  return useQuery({ queryKey: ['summary', id], queryFn: () => api.summary(id), staleTime: Infinity, retry: false })
+// Only fetched once the user has made the summary (LectureInfo.has_summary); making one uses a slot.
+export const summaryKey = (id: string) => ['summary', id] as const
+
+export function useSummary(id: string, enabled: boolean) {
+  return useQuery({ queryKey: summaryKey(id), queryFn: () => api.summary(id), staleTime: Infinity, retry: false, enabled })
+}
+
+// The quiz, practice set and deck this user made for a lecture in one language (each can be made once).
+// Making one writes the result into this cache, so it never needs refetching.
+export const generatedKey = (id: string, lang: 'th' | 'en') => ['generated', id, lang] as const
+
+export function useGenerated(id: string, lang: 'th' | 'en') {
+  return useQuery({ queryKey: generatedKey(id, lang), queryFn: () => api.generated(id, lang), staleTime: Infinity })
 }
 
 // Change when the user uploads or removes a lecture: those mutations invalidate this key.

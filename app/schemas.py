@@ -116,6 +116,7 @@ class LectureInfo(BaseModel):
     filename: str
     num_pages: int
     fallback_pages: list[int]
+    has_summary: bool  # this user made its summary (reading it again is free)
 
 
 class User(BaseModel):
@@ -123,6 +124,10 @@ class User(BaseModel):
     email: str
     name: str
     picture: str  # avatar URL, may be empty
+
+
+class Me(User):
+    summaries_left: int
 
 
 class LibraryItem(BaseModel):
@@ -160,3 +165,10 @@ class QuizResponse(Quiz):
 
 class FlashcardsResponse(Flashcards):
     stats: Stats
+
+
+class Generated(BaseModel):
+    """What this user made for one lecture in one language. Each can be made once."""
+    quiz: QuizResponse | None
+    practice: QuizResponse | None  # the "practice my mistakes" set
+    cards: FlashcardsResponse | None

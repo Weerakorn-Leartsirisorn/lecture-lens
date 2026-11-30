@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useLocation, useSearchParams } from 'react-router'
-import { ApiError, api, signInUrl, type User } from '@/api/client'
+import { ApiError, api, signInUrl, type Me } from '@/api/client'
 import { useMe } from '@/api/queries'
 import { AppHeader } from '@/components/AppHeader'
 import { ErrorCard, LoadingCard } from '@/components/status'
@@ -57,7 +57,7 @@ function SignInPage() {
 }
 
 /** Avatar (or initial) and a sign-out button, for the header. */
-export function UserMenu({ user }: { user: User }) {
+export function UserMenu({ user }: { user: Me }) {
   const { t } = useLang()
   const signOut = async () => {
     await api.logout()

@@ -84,8 +84,11 @@ Add one authorized redirect URI per place the app runs:
 Every API route except `/api/health` and sign-in returns 401 without a session. Each user sees only
 the lectures in their own library; the PDF and its caches are shared by content hash, so the same
 PDF uploaded twice is read once. `UPLOADS_PER_DAY` (default 10) limits new lectures per user, and
-`SUMMARIES_PER_USER` (default 2) limits how many lectures each user can get a summary for, in total.
-Reopening a summary you already have is free, and a failed one doesn't count.
+`SUMMARIES_PER_USER` (default 2) limits how many lectures each user can summarize, in total: the
+summary tab shows a button instead of loading by itself, and a summary you made reopens for free.
+Each user can make one quiz, one "practice my mistakes" set and one flashcard deck per lecture and
+language. They are saved, so they come back after a reload. A failed model call never uses a slot,
+and removing a lecture doesn't give slots back.
 
 ## API
 | Method | Path | |
@@ -96,9 +99,11 @@ Reopening a summary you already have is free, and a failed one doesn't count.
 | GET | `/api/library` | your lectures, newest first |
 | DELETE | `/api/library/{id}` | remove a lecture and its quiz history from your library |
 | POST | `/api/lectures` | upload PDF → `{id, filename, num_pages}`, adds it to your library |
-| GET | `/api/lectures/{id}/summary` | bilingual summary (cached); 429 past `SUMMARIES_PER_USER` |
-| POST | `/api/lectures/{id}/quiz` | `{lang: "th"\|"en", n, focus_pages}` |
-| POST | `/api/lectures/{id}/flashcards` | `{lang, n}` |
+| POST | `/api/lectures/{id}/summary` | make the bilingual summary (uses a slot; 429 when none left) |
+| GET | `/api/lectures/{id}/summary` | a summary you made (409 before that) |
+| POST | `/api/lectures/{id}/quiz` | `{lang: "th"\|"en", n, difficulty, focus_pages}`; once per language, once more with `focus_pages` (429 after) |
+| POST | `/api/lectures/{id}/flashcards` | `{lang, n}`; once per language (429 after) |
+| GET | `/api/lectures/{id}/generated?lang=` | the quiz, practice set and deck you made: `{quiz, practice, cards}` |
 | GET | `/api/lectures/{id}/pdf` | original slides |
 | GET/POST | `/api/lectures/{id}/attempts` | your quiz scores for a lecture |
 

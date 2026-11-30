@@ -69,7 +69,7 @@ function Lecture({ id }: { id: string }) {
           </TabsList>
           {/* forceMount keeps each tab's state (answers, deck position) while another tab is showing. */}
           <TabsContent value="summary" forceMount className="text-base data-[state=inactive]:hidden">
-            <SummaryView lectureId={info.id} />
+            <SummaryView lecture={info} />
           </TabsContent>
           <TabsContent value="quiz" forceMount className="text-base data-[state=inactive]:hidden">
             <QuizView lectureId={info.id} />
