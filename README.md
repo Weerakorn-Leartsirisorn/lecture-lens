@@ -1,58 +1,72 @@
 # Lecture Lens
 
-Upload lecture slides (PDF) and get a bilingual Thai/English summary, a practice quiz and flashcards.
-Every question and flashcard cites the slide it came from, and the app checks that the quoted text
-really is on that slide before marking it verified.
+I built Lecture Lens to help me study from lecture slides. You upload the slides as a PDF and it
+makes a summary in Thai and English, a practice quiz and flashcards. Every question and flashcard
+shows which slide it came from, and the app checks that the quote really is on that slide before it
+marks it as verified.
 
-**Live:** https://lecture-lens.fly.dev (sign in with Google)
+**Try it:** https://lecture-lens.fly.dev (sign in with Google)
 
-Built for the Meta Global AI Developer Hackathon 2026 with Muse Spark on the Meta Model API.
+I started it for the Meta Global AI Developer Hackathon 2026, using Muse Spark on the Meta Model API,
+and kept improving it after the hackathon.
 
 ![Quiz: a wrong answer, the right one, the explanation, and the verified quote from slide 4, which the viewer on the right has opened](docs/screenshots/quiz.png)
 
-## The problem
-At Thai universities, lectures mix Thai and English and the slides are dense. Generic AI summarizers
-invent facts and translate technical terms into Thai nobody uses in class, and students can't tell
-whether a generated question is even covered by their slides.
+## Why I made it
+Most of my lectures mix Thai and English, and the slides are packed. When I tried AI summarizers on
+them, they sometimes made things up, and they translated technical terms into Thai words that nobody
+uses in class. I also couldn't tell whether a question the AI wrote was actually in my slides, which
+matters a lot when you are studying for an exam.
+
+So I wanted every answer to point back to a slide, and I wanted the app to check that, not just trust
+the AI.
 
 ## What it does
 - **Reads every slide**, including tables, formulas and text inside diagrams.
-- **Bilingual summary**: Thai and English, sections in lecture order, a key-term glossary.
-  Technical terms stay in English, the way they are used in class.
-- **Quiz**: multiple choice, with three difficulty levels. After each answer you see the explanation,
-  the exact quote from the slide and its page, which opens in the viewer beside it.
-- **Practice my mistakes**: a short quiz on just the pages you got wrong.
-- **Flashcards**: flip cards, each traced to its page.
-- **Your library**: sign in with Google. Your lectures and quiz scores stay in your account.
+- **Summary in Thai and English**, in the same order as the lecture, with a list of key terms.
+  Technical terms stay in English, the way lecturers use them.
+- **Quiz** with easy, medium and hard levels. After you answer, it shows why, the exact quote from the
+  slide, and the page, which opens in the slide viewer next to it.
+- **Practice my mistakes** makes a short quiz on only the pages you got wrong.
+- **Flashcards** you can flip, each with its page.
+- **My lectures**: sign in with Google and your lectures and quiz scores are saved to your account.
 
-| Summary with page links | Flashcards, dark mode |
+| Summary with page links | Flashcards in dark mode |
 |---|---|
 | ![Summary in Thai with page chips, slide viewer beside it](docs/screenshots/summary.png) | ![A flipped flashcard with its source quote and page](docs/screenshots/flashcards-dark.png) |
-| **Your lectures** | **Phone** |
+| **My lectures** | **On a phone** |
 | ![Home page in English: upload box and the user's lecture list](docs/screenshots/home-en.png) | <img src="docs/screenshots/mobile.png" alt="The quiz on a 390px-wide phone screen" width="260"> |
 
-## Engineering highlights
-- **Answers are checked, not trusted.** The model must return a page number and a verbatim quote for
-  every question and card. The app looks for that quote on that page (whitespace-insensitive, since
-  Thai has no spaces, plus a fuzzy match), shows verified items first and swaps unverified ones for
-  spare questions.
-- **Slide reading that degrades gracefully.** PDFs are split into 8-page chunks and transcribed in
-  parallel. A failed chunk falls back to the PDF's text layer, and such a lecture is read again on its
-  next upload. Results are cached by the PDF's SHA-256, so the same slides are only read once, even
-  when different users upload them.
-- **Types from end to end.** Pydantic models define every response. The React app's TypeScript types
-  are generated from FastAPI's OpenAPI schema, and CI fails if they drift.
-- **Google sign-in without an auth library.** The OAuth authorization-code flow uses Python's standard
-  library: a single-use `state` cookie, return paths limited to this site, sessions stored as hashes
-  of random tokens, HttpOnly SameSite cookies.
-- **Usage limits that hold.** Each user gets 10 new lectures a day, 2 summaries, and one quiz,
-  practice set and deck per lecture and language. A slot is claimed in a single SQL statement before
-  the model call, so a double click can't take two, and given back if the call fails. Removing and
-  re-adding a lecture doesn't reset anything. Generated quizzes and decks are saved, so a reload
-  never loses one.
-- **Tested before every deploy.** 31 API tests run the real app against a fake Google and a stubbed
-  model, so they need no keys and cost nothing. GitHub Actions runs them with the frontend build on
-  every pull request, and a merge to `main` deploys to Fly.io only after they pass.
+## What I worked on and learned
+- **Checking the AI's answers.** For every question and flashcard, the model has to give a page number
+  and an exact quote. The app then looks for that quote on that page. Thai doesn't put spaces between
+  words, so I compare the text without spaces and allow a small fuzzy difference. Verified questions
+  come first, and unverified ones get replaced by spare questions.
+- **Reading slides without failing.** The app splits a PDF into 8-page parts and reads them at the
+  same time. If one part fails, it uses the PDF's own text for those pages, and it tries the model
+  again the next time that PDF is uploaded. Each PDF is saved by its SHA-256 hash, so the same slides
+  are only read once, even if different people upload them.
+- **Moving from one HTML file to React.** The first version was a single HTML file with plain
+  JavaScript. I moved it to React, TypeScript and shadcn/ui in small steps, one pull request each,
+  with the site working after every step. The TypeScript types are generated from the backend's
+  API schema, so if the two stop matching, the build fails.
+- **Google sign-in.** I wrote the OAuth flow with Python's standard library instead of an auth
+  library, to understand how it works: a one-time `state` value to stop fake sign-ins, redirects only
+  inside the site, and session tokens stored as hashes.
+- **Not running out of API credit.** Every summary and quiz costs a model call, so each user gets
+  10 new lectures a day, 2 summaries, and one quiz, one practice set and one flashcard deck per
+  lecture and language. I first had a bug where removing a lecture and adding it again reset the
+  limit, so now each limit is counted in a single SQL statement, and removing a lecture doesn't give
+  anything back. If the model call fails, the user gets their try back.
+- **Testing and deploying.** There are 31 API tests that run the real app with a fake Google login and
+  a fake model, so they don't need keys or cost anything. GitHub Actions runs them on every pull
+  request, and the app only deploys to Fly.io if they pass.
+
+## What I would do next
+- Add browser tests to CI. Right now CI tests the API and builds the frontend, but nothing clicks
+  through the UI automatically.
+- Move to Postgres and cloud storage if more people use it. It runs on one server with SQLite now.
+- Let lecturers share a lecture with their whole class.
 
 ## How it works
 ```
