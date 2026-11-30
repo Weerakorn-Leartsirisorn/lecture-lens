@@ -1,25 +1,58 @@
 # Lecture Lens
 
-Turn Thai–English lecture slides into a study kit — a bilingual summary, a practice quiz and
-flashcards — where **every question links back to the slide it came from**.
+Upload lecture slides (PDF) and get a bilingual Thai/English summary, a practice quiz and flashcards.
+Every question and flashcard cites the slide it came from, and the app checks that the quoted text
+really is on that slide before marking it verified.
 
-Built for the Meta Global AI Developer Hackathon 2026 with **Muse Spark** on the **Meta Model API**.
+**Live:** https://lecture-lens.fly.dev (sign in with Google)
+
+Built for the Meta Global AI Developer Hackathon 2026 with Muse Spark on the Meta Model API.
+
+![Quiz: a wrong answer, the right one, the explanation, and the verified quote from slide 4, which the viewer on the right has opened](docs/screenshots/quiz.png)
 
 ## The problem
-At Chulalongkorn (and most Thai universities), lectures mix Thai and English and slides are dense.
-Generic AI summarizers make up facts and translate technical terms into Thai nobody uses in class.
-Students can't tell which AI-generated question is actually covered in their exam material.
+At Thai universities, lectures mix Thai and English and the slides are dense. Generic AI summarizers
+invent facts and translate technical terms into Thai nobody uses in class, and students can't tell
+whether a generated question is even covered by their slides.
 
 ## What it does
-1. **Upload slides (PDF)** → Muse Spark reads every page, including tables, formulas and diagrams.
-2. **Bilingual summary** — Thai and English side by side, sections in the lecture's order, key-term
-   glossary. Technical terms stay in English, the way they are used in class.
-3. **Practice quiz** — 10 multiple-choice questions that test understanding. After answering you see
-   the explanation, the **exact quote from the slide**, and a link that opens that page.
-4. **Practice my mistakes** — one click builds a new quiz focused only on the pages you got wrong.
-5. **Flashcards** — flip cards, each traced to its source page.
-6. **Your library** — sign in with Google. Your lectures and quiz scores stay in your account, and
-   each past quiz lists the pages you got wrong, ready to practice again.
+- **Reads every slide**, including tables, formulas and text inside diagrams.
+- **Bilingual summary**: Thai and English, sections in lecture order, a key-term glossary.
+  Technical terms stay in English, the way they are used in class.
+- **Quiz**: multiple choice, with three difficulty levels. After each answer you see the explanation,
+  the exact quote from the slide and its page, which opens in the viewer beside it.
+- **Practice my mistakes**: a short quiz on just the pages you got wrong.
+- **Flashcards**: flip cards, each traced to its page.
+- **Your library**: sign in with Google. Your lectures and quiz scores stay in your account.
+
+| Summary with page links | Flashcards, dark mode |
+|---|---|
+| ![Summary in Thai with page chips, slide viewer beside it](docs/screenshots/summary.png) | ![A flipped flashcard with its source quote and page](docs/screenshots/flashcards-dark.png) |
+| **Your lectures** | **Phone** |
+| ![Home page in English: upload box and the user's lecture list](docs/screenshots/home-en.png) | <img src="docs/screenshots/mobile.png" alt="The quiz on a 390px-wide phone screen" width="260"> |
+
+## Engineering highlights
+- **Answers are checked, not trusted.** The model must return a page number and a verbatim quote for
+  every question and card. The app looks for that quote on that page (whitespace-insensitive, since
+  Thai has no spaces, plus a fuzzy match), shows verified items first and swaps unverified ones for
+  spare questions.
+- **Slide reading that degrades gracefully.** PDFs are split into 8-page chunks and transcribed in
+  parallel. A failed chunk falls back to the PDF's text layer, and such a lecture is read again on its
+  next upload. Results are cached by the PDF's SHA-256, so the same slides are only read once, even
+  when different users upload them.
+- **Types from end to end.** Pydantic models define every response. The React app's TypeScript types
+  are generated from FastAPI's OpenAPI schema, and CI fails if they drift.
+- **Google sign-in without an auth library.** The OAuth authorization-code flow uses Python's standard
+  library: a single-use `state` cookie, return paths limited to this site, sessions stored as hashes
+  of random tokens, HttpOnly SameSite cookies.
+- **Usage limits that hold.** Each user gets 10 new lectures a day, 2 summaries, and one quiz,
+  practice set and deck per lecture and language. A slot is claimed in a single SQL statement before
+  the model call, so a double click can't take two, and given back if the call fails. Removing and
+  re-adding a lecture doesn't reset anything. Generated quizzes and decks are saved, so a reload
+  never loses one.
+- **Tested before every deploy.** 31 API tests run the real app against a fake Google and a stubbed
+  model, so they need no keys and cost nothing. GitHub Actions runs them with the frontend build on
+  every pull request, and a merge to `main` deploys to Fly.io only after they pass.
 
 ## How it works
 ```
@@ -41,7 +74,14 @@ PDF ──split into 8-page chunks──► Files API ──► Muse Spark trans
 - **Grounding by design**: the model must cite `source_page` + a verbatim `evidence` quote; the app
   verifies it instead of trusting it.
 
-## Run it
+## Tech stack
+- **Backend:** Python 3.12, FastAPI, Pydantic, SQLite, pypdf, Muse Spark 1.3 on the Meta Model API
+  (Responses and Files APIs)
+- **Frontend:** React 19, TypeScript, Vite, TanStack Query, React Router, Tailwind CSS, shadcn/ui
+- **Infrastructure:** Docker (multi-stage: Node builds the UI, Python serves it), Fly.io with a
+  persistent volume, GitHub Actions
+
+## Run it locally
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
@@ -106,6 +146,3 @@ and removing a lecture doesn't give slots back.
 | GET | `/api/lectures/{id}/generated?lang=` | the quiz, practice set and deck you made: `{quiz, practice, cards}` |
 | GET | `/api/lectures/{id}/pdf` | original slides |
 | GET/POST | `/api/lectures/{id}/attempts` | your quiz scores for a lecture |
-
-## Built with
-Muse Spark 1.3 · Meta Model API (Responses + Files API) · FastAPI · Pydantic · pypdf · SQLite · React · shadcn/ui
