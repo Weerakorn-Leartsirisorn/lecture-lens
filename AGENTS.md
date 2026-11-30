@@ -17,7 +17,8 @@ quiz and flashcards. Every quiz question / flashcard cites source_page + a verba
 - No new dependencies without asking first.
 - Keep Thai text readable: font IBM Plex Sans Thai, line-height >= 1.6.
 - UI must work in light + dark mode, Thai + English toggle, and narrow screens.
-- After Python changes run: python -m py_compile app/*.py
+- After Python changes run: python -m py_compile app/*.py && python -m unittest discover -s tests
+  (CI runs the same checks and blocks the deploy when one fails)
 - After frontend changes run: cd web && npm run build && npm run check:api
 - Keep changes small; explain what you changed at the end.
 

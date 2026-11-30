@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS library (
   added_at    INTEGER NOT NULL,
   PRIMARY KEY (user_id, lecture_id)
 );
+CREATE TABLE IF NOT EXISTS uploads (  -- append-only, for the daily limit: removing a lecture must not free a slot
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  lecture_id  TEXT NOT NULL,
+  uploaded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS uploads_by_user ON uploads (user_id, uploaded_at);
 CREATE TABLE IF NOT EXISTS attempts (
   id          INTEGER PRIMARY KEY,
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -128,13 +134,16 @@ def library_entry(user_id: int, lecture_id: str) -> sqlite3.Row | None:
 
 
 def library_add(user_id: int, lecture_id: str, filename: str, num_pages: int) -> None:
-    """Adding a lecture that is already there keeps its original date (it doesn't count again
-    against the daily upload limit)."""
+    """Adding a lecture that is already there only renames it: it keeps its date and doesn't count
+    against the daily upload limit."""
+    now = int(time.time())
     with _db() as con:
+        if not con.execute("SELECT 1 FROM library WHERE user_id = ? AND lecture_id = ?", (user_id, lecture_id)).fetchone():
+            con.execute("INSERT INTO uploads VALUES (?, ?, ?)", (user_id, lecture_id, now))
         con.execute(
             """INSERT INTO library VALUES (?, ?, ?, ?, ?)
                ON CONFLICT (user_id, lecture_id) DO UPDATE SET filename = excluded.filename""",
-            (user_id, lecture_id, filename, num_pages, int(time.time())),
+            (user_id, lecture_id, filename, num_pages, now),
         )
 
 
@@ -154,7 +163,7 @@ def library_remove(user_id: int, lecture_id: str) -> None:
 def uploads_since(user_id: int, since: int) -> int:
     with _db() as con:
         return con.execute(
-            "SELECT count(*) FROM library WHERE user_id = ? AND added_at >= ?", (user_id, since)
+            "SELECT count(*) FROM uploads WHERE user_id = ? AND uploaded_at >= ?", (user_id, since)
         ).fetchone()[0]
 
 
