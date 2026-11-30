@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/client'
 import { useSummary } from '@/api/queries'
 import { ErrorCard, LoadingCard } from '@/components/status'
 import { Card } from '@/components/ui/card'
@@ -17,7 +18,10 @@ export function SummaryView({ lectureId }: { lectureId: string }) {
   const { lang, t } = useLang()
   const summary = useSummary(lectureId)
   if (summary.isPending) return <LoadingCard text={t('loadingSum')} />
-  if (summary.isError) return <ErrorCard error={summary.error} />
+  if (summary.isError) {
+    const limited = summary.error instanceof ApiError && summary.error.status === 429
+    return <ErrorCard error={limited ? t('summaryLimit') : summary.error} />
+  }
   const s = summary.data
 
   return (

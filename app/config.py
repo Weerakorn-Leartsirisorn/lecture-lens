@@ -24,6 +24,8 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 # New lectures each user may add per 24 hours (each costs model calls).
 UPLOADS_PER_DAY = int(os.environ.get("UPLOADS_PER_DAY", "10"))
+# Lectures each user may get a summary for, ever. Reopening one they already have is free.
+SUMMARIES_PER_USER = int(os.environ.get("SUMMARIES_PER_USER", "2"))
 
 # Set DATA_DIR to a persistent volume in production (Fly mounts one at /data).
 DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")

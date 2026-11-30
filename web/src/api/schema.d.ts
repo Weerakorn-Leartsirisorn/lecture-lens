@@ -721,9 +721,7 @@ export interface operations {
     };
     get_summary_api_lectures__lecture_id__summary_get: {
         parameters: {
-            query?: {
-                refresh?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 lecture_id: string;
