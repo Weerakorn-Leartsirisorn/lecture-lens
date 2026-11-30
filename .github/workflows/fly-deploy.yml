@@ -6,6 +6,7 @@ name: Fly Deploy
 on:
   push:
     branches: [main]
+  pull_request: # tests only; the PR page shows the result before you merge
   workflow_dispatch:
 
 jobs:
@@ -34,6 +35,7 @@ jobs:
   deploy:
     name: Deploy app
     needs: test # a failing test never reaches the live site
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     concurrency: deploy-group # one deploy at a time; the app runs on one machine with one volume
     steps:
