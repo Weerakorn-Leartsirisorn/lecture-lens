@@ -1,5 +1,5 @@
 # Deploy:  fly launch --no-deploy  (first time, keeps this file)  then  fly deploy
-# Secrets: fly secrets set MODEL_API_KEY=... ACCESS_CODE=...
+# Secrets: fly secrets set MODEL_API_KEY=... GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...
 app = "lecture-lens"
 primary_region = "sin"
 

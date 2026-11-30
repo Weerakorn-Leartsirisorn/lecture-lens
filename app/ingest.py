@@ -50,8 +50,12 @@ def load_lecture(lecture_id: str) -> Lecture | None:
     return Lecture.model_validate_json(p.read_text("utf-8")) if p.is_file() else None
 
 
+def lecture_id_of(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
 async def ingest_pdf(filename: str, data: bytes) -> Lecture:
-    lecture_id = hashlib.sha256(data).hexdigest()[:16]
+    lecture_id = lecture_id_of(data)
     cached = load_lecture(lecture_id)
     if cached and not cached.fallback_pages:
         return cached

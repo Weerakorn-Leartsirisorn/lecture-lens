@@ -3,7 +3,7 @@ an invalid reply is sent back to the model with the error (see llm.ask_json)."""
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Lang = Literal["th", "en"]
 
@@ -116,6 +116,37 @@ class LectureInfo(BaseModel):
     filename: str
     num_pages: int
     fallback_pages: list[int]
+
+
+class User(BaseModel):
+    id: int
+    email: str
+    name: str
+    picture: str  # avatar URL, may be empty
+
+
+class LibraryItem(BaseModel):
+    id: str
+    filename: str
+    num_pages: int
+    added_at: int  # unix seconds
+
+
+class AttemptCreate(BaseModel):
+    lang: Lang
+    correct: int = Field(ge=0)
+    total: int = Field(ge=1, le=100)
+    wrong_pages: list[int] = Field(default=[], max_length=200)
+
+    @model_validator(mode="after")
+    def correct_at_most_total(self):
+        if self.correct > self.total:
+            raise ValueError("correct cannot exceed total")
+        return self
+
+
+class Attempt(AttemptCreate):
+    created_at: int  # unix seconds
 
 
 class Stats(BaseModel):

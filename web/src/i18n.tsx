@@ -18,6 +18,8 @@ const T = {
     viewerHint: 'สไลด์ · คลิกเลขหน้า (p.) เพื่อเปิดหน้านั้น',
     reading: 'กำลังอ่านสไลด์ทุกหน้า… (ประมาณ 30–90 วินาที)', uploadFail: 'อัปโหลดไม่สำเร็จ',
     continueLast: 'เปิดต่อ', notFound: 'ไม่พบเลกเชอร์นี้ กรุณาอัปโหลดใหม่', prev: '← ก่อนหน้า', next: 'ถัดไป →',
+    signIn: 'เข้าสู่ระบบด้วย Google', signInSub: 'เข้าสู่ระบบเพื่อเก็บเลกเชอร์และผลควิซของคุณไว้ในบัญชี',
+    signInFailed: 'เข้าสู่ระบบไม่สำเร็จ ลองอีกครั้ง', signOut: 'ออกจากระบบ',
   },
   en: {
     overview: 'Overview', terms: 'Key terms', makeQuiz: 'Generate quiz', numQ: 'Questions', diffQ: 'Difficulty',
@@ -32,6 +34,8 @@ const T = {
     viewerHint: 'Slides · click a page number (p.) to open it',
     reading: 'Reading every slide… (about 30–90 seconds)', uploadFail: 'Upload failed',
     continueLast: 'Continue', notFound: 'Lecture not found. Please upload it again.', prev: '← Previous', next: 'Next →',
+    signIn: 'Sign in with Google', signInSub: 'Sign in to keep your lectures and quiz scores in your account.',
+    signInFailed: 'Sign-in failed. Please try again.', signOut: 'Sign out',
   },
 } satisfies Record<Lang, Record<string, string>>
 

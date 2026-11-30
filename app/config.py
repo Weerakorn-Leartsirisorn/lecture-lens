@@ -18,8 +18,12 @@ REASONING_EFFORT = os.environ.get("REASONING_EFFORT", "").strip()
 CHUNK_PAGES = int(os.environ.get("CHUNK_PAGES", "8"))
 MAX_PARALLEL_CALLS = int(os.environ.get("MAX_PARALLEL_CALLS", "4"))
 MAX_UPLOAD_MB = int(os.environ.get("MAX_UPLOAD_MB", "50"))
-# Temporary gate for a public deploy until accounts exist. Empty = no gate (local dev).
-ACCESS_CODE = os.environ.get("ACCESS_CODE", "").strip()
+# Sign in with Google. Create an OAuth client (Web application) whose redirect URI is
+# <site>/api/auth/google/callback. Without these, sign-in returns 503.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+# New lectures each user may add per 24 hours (each costs model calls).
+UPLOADS_PER_DAY = int(os.environ.get("UPLOADS_PER_DAY", "10"))
 
 # Set DATA_DIR to a persistent volume in production (Fly mounts one at /data).
 DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
@@ -27,6 +31,7 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or ROOT / "data")
 FRONTEND_DIR = Path(os.environ.get("FRONTEND_DIR") or ROOT / "web" / "dist")
 UPLOADS = DATA_DIR / "uploads"
 LECTURES = DATA_DIR / "lectures"
+DB_PATH = DATA_DIR / "app.db"  # accounts, sessions, libraries, quiz attempts
 for _d in (UPLOADS, LECTURES):
     _d.mkdir(parents=True, exist_ok=True)
 
